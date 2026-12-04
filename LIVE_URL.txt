@@ -1,6 +1,6 @@
 NeuradeX is LIVE
 
-https://daff-47-15-179-26.ngrok-free.app
+https://5253-47-15-185-243.ngrok-free.app
 
-Dashboard: https://daff-47-15-179-26.ngrok-free.app/neuradex
-Updated:   2026-11-30 10:28:49 +05:30
+Dashboard: https://5253-47-15-185-243.ngrok-free.app/neuradex
+Updated:   2026-12-04 08:53:59 +05:30
