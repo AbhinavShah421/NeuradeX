@@ -72,6 +72,36 @@ class RiskValidatorServiceTest {
     }
 
     @Test
+    void sessionGatedEntryBypassesConfidenceFloorButIsStillSized() {
+        // A paper session already entered this; rejecting it here would leave the
+        // session holding a position the executor never bought.
+        EnsembleDecision d = decision("BUY", 0.37, 100, 2, 100000);
+        d.setSource("backend-ensemble");
+
+        Optional<RiskValidated> result = service.validate(d);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().getPositionSize()).isCloseTo(50.0, within(1e-9));
+        assertThat(result.get().getStopLoss()).isCloseTo(96.0, within(1e-9));
+    }
+
+    @Test
+    void otherSourcesKeepTheConfidenceFloor() {
+        EnsembleDecision d = decision("BUY", 0.37, 100, 2, 100000);
+        d.setSource("ensemble-engine");
+
+        assertThat(service.validate(d)).isEmpty();
+    }
+
+    @Test
+    void sessionGatedEntryStillRejectsBadPrice() {
+        EnsembleDecision d = decision("BUY", 0.37, 0, 2, 100000);
+        d.setSource("backend-ensemble");
+
+        assertThat(service.validate(d)).isEmpty();
+    }
+
+    @Test
     void nonPositivePriceIsRejected() {
         Optional<RiskValidated> result = service.validate(decision("BUY", 0.90, 0, 2, 100000));
 
