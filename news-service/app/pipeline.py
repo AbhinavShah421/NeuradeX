@@ -271,7 +271,8 @@ class Pipeline:
             for r, _ in chunk:
                 f = got.get(str(r["id"]))
                 if f is not None:
-                    await self.store.save_facts(r, f, "llm", extract.model_name(provider))
+                    await self.store.save_facts(r, extract.settle_filing(r["source"], f), "llm",
+                                                extract.model_name(provider))
                     done += 1
             missed = [r["id"] for r, _ in chunk if str(r["id"]) not in got]
             if missed:
@@ -320,7 +321,8 @@ class Pipeline:
                 await self.store.add_usage(usage)
             self.state["pdfs_today"] += 1
             if f is not None:
-                await self.store.save_facts(r, f, "llm_pdf", extract.model_name(provider))
+                await self.store.save_facts(r, extract.settle_filing(r["source"], f), "llm_pdf",
+                                            extract.model_name(provider))
                 done += 1
             else:
                 await self._fallback_to_text(r["id"])   # scanned filing or failed read

@@ -1,5 +1,5 @@
 """news-service — collects Indian market news and exchange filings, extracts
-per-stock facts with Claude Haiku, and serves them to the scanner.
+per-stock facts with Claude Haiku or local Ollama, and serves them to the scanner.
 
 INFORMATION ONLY: nothing here places, gates or sizes a trade. The scanner's
 shadow board labels candidates with these facts and grades them, and a fact
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time as dtime, timedelta
 
@@ -25,16 +26,18 @@ from app.cors import configure_cors  # noqa: E402
 from . import extract  # noqa: E402
 from .pipeline import DAILY_BUDGET_USD, Pipeline  # noqa: E402
 from .sources import IST  # noqa: E402
-from .store import Store  # noqa: E402
+from .store import VIEWS, Store  # noqa: E402
 
 RSS_INTERVAL = int(os.getenv("NEWS_RSS_INTERVAL", "180"))
-NSE_INTERVAL = int(os.getenv("NEWS_NSE_INTERVAL", "120"))
+NSE_INTERVAL = int(os.getenv("NEWS_NSE_INTERVAL", "60"))
+NSE_PREV_DAY_INTERVAL = 300   # yesterday barely changes; no need to re-read it every minute
 DEALS_INTERVAL = int(os.getenv("NEWS_DEALS_INTERVAL", "1800"))
 QUIET_MULTIPLIER = 5          # 22:00-07:00 IST: poll five times less often
 RESULTS_KEYS = ("financial result", "integrated filing", "outcome of board meeting")
 
 _tasks: list[asyncio.Task] = []
 _pipe: Pipeline | None = None
+_prev_day_read = 0.0
 
 
 def _quiet_hours() -> bool:
@@ -54,10 +57,12 @@ async def _loop(name: str, interval: int, fn):
 
 
 async def _collect_nse():
+    global _prev_day_read
     await _pipe.collect_nse()
     # Filings made after the close are dated the previous day; re-read it
     # through the early morning so nothing from last evening is missed.
-    if datetime.now(IST).hour < 10:
+    if datetime.now(IST).hour < 10 and time.time() - _prev_day_read >= NSE_PREV_DAY_INTERVAL:
+        _prev_day_read = time.time()
         await _pipe.collect_nse(datetime.now(IST) - timedelta(days=1))
 
 
@@ -122,6 +127,29 @@ async def health():
 @app.get("/stats")
 async def stats():
     return {**await _pipe.store.stats(), "sources": _pipe.state["sources"]}
+
+
+@app.get("/feed")
+async def feed(view: str = "important", hours: float = Query(24, gt=0, le=168),
+               symbol: str | None = Query(None, max_length=20),
+               direction: str | None = Query(None, pattern="^(positive|negative|neutral|mixed)$"),
+               q: str | None = Query(None, max_length=80), limit: int = Query(100, ge=1, le=300)):
+    """What the News page shows. Includes items the LLM has not read yet, so a
+    reading backlog delays the labels but never hides the news."""
+    if view not in VIEWS:
+        raise HTTPException(400, f"view must be one of {', '.join(VIEWS)}")
+    since = datetime.now(IST) - timedelta(hours=hours)
+    items = await _pipe.store.feed(since, view, symbol.strip().upper() if symbol else None,
+                                   direction, q.strip() if q else None, limit)
+    provider = await _pipe.provider()
+    src = _pipe.state["sources"]
+    rss_ok = [v["last_ok"] for k, v in src.items() if not k.startswith("nse_") and v.get("last_ok")]
+    return {"now": datetime.now(IST).isoformat(timespec="seconds"), "view": view, "items": items,
+            "counts": await _pipe.store.feed_counts(since),
+            "reader": extract.model_name(provider) if provider else None,
+            "nse_checked_at": src.get("nse_ann", {}).get("last_ok"),
+            "rss_checked_at": max(rss_ok, default=None),
+            "nse_interval_s": NSE_INTERVAL * (QUIET_MULTIPLIER if _quiet_hours() else 1)}
 
 
 @app.get("/facts")

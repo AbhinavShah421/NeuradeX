@@ -23,6 +23,7 @@ import AgentDetail from './pages/AgentDetail';
 import Settings from './pages/Settings';
 import SystemMap from './pages/SystemMap';
 import Controls from './pages/Controls';
+import News from './pages/News';
 import './styles/globals.css';
 
 const App: React.FC = () => {
@@ -70,6 +71,7 @@ const App: React.FC = () => {
                   <Route path="/settings" element={<Settings />} />
                   <Route path="/system-map" element={<SystemMap />} />
                   <Route path="/controls" element={<Controls />} />
+                  <Route path="/news" element={<News />} />
                 </Routes>
               </Layout>
             </ProtectedRoute>

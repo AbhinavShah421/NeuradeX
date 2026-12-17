@@ -177,3 +177,21 @@ def test_bracketed_name_part_is_optional_and_title_matches_come_first():
 
 def test_scanned_pdf_has_no_text_layer():
     assert extract.pdf_to_text(b"%PDF-1.4 not really a pdf") == ""
+
+
+def test_a_filing_is_never_labelled_a_price_recap():
+    f = {"event_type": "price_recap", "novelty": "price_recap", "summary": "s"}
+    assert extract.settle_filing("nse_ann", f) == {"event_type": "other", "novelty": "new", "summary": "s"}
+    assert extract.settle_filing("et_markets", f) == f      # a press recap stays a recap
+
+
+def test_feed_rejects_an_unknown_view():
+    import asyncio
+
+    import pytest
+    from fastapi import HTTPException
+
+    from app import main
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(main.feed(view="1=1) OR (true", hours=24, symbol=None, direction=None, q=None, limit=10))
+    assert e.value.status_code == 400

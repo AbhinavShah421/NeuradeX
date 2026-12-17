@@ -238,6 +238,7 @@ _EDGES: list[dict] = [
     {"from": "sentsvc",   "to": "postgres",  "kind": "sql"},
     {"from": "news",      "to": "postgres",  "kind": "sql"},
     {"from": "news",      "to": "redis",     "kind": "cache"},
+    {"from": "backend",   "to": "news",      "kind": "http"},
 ] + [
     # The session runner invokes each in-process agent every bar, then the
     # backend ensemble combines their votes. Drawn as invocation only — a

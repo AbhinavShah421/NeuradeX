@@ -288,6 +288,18 @@ def validate_facts(raw: dict, ids: set[str], universe) -> tuple[list[dict], int]
     return out, rejected
 
 
+def settle_filing(source: str, facts: dict) -> dict:
+    """An exchange filing is primary news, never a recap of a price move. The
+    local model tags some that way, which would hide them from the News page
+    and from /catalysts (both drop recaps)."""
+    if source == "nse_ann":
+        if facts.get("event_type") == "price_recap":
+            facts = {**facts, "event_type": "other"}
+        if facts.get("novelty") == "price_recap":
+            facts = {**facts, "novelty": "new"}
+    return facts
+
+
 async def _call_ollama(content: list[dict], max_tokens: int, usage: Usage) -> dict | None:
     """Same prompt and JSON schema through Ollama's /api/chat. Text only: a
     PDF must be turned into text by the caller first."""

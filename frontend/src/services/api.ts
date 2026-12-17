@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
-import { Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
+import { NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -1518,6 +1518,14 @@ class ApiService {
 
   async liveHistory(date?: string): Promise<ApiResponse<any>> {
     const response = await this.api.get('/api/live-trading/history', { params: date ? { date } : {} });
+    return response.data;
+  }
+
+  /** Live market news and exchange filings, newest first. */
+  async newsFeed(params: {
+    view: string; hours?: number; symbol?: string; direction?: string; q?: string; limit?: number;
+  }, signal?: AbortSignal): Promise<ApiResponse<NewsFeed>> {
+    const response = await this.api.get('/api/news/feed', { params, signal, timeout: 15000 });
     return response.data;
   }
 }

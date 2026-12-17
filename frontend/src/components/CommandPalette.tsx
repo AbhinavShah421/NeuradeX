@@ -51,6 +51,7 @@ const CommandPalette: React.FC = () => {
 
   const commands = useMemo<Cmd[]>(() => [
     { id: 'dash',   label: 'Dashboard',          icon: 'dashboard',        run: () => go('/'),                       keywords: 'home overview market' },
+    { id: 'news',   label: 'Market News',        icon: 'newspaper',        run: () => go('/news'),                   keywords: 'headlines filings announcements nse results deals' },
     { id: 'live',   label: 'AI Engine — Live Analysis', icon: 'psychology', run: () => go('/ai-engine'),             keywords: 'ensemble analyze' },
     { id: 'agents', label: 'AI Agents',          icon: 'smart_toy',        run: () => go('/ai-engine/agents'),       keywords: 'llm ollama' },
     { id: 'memory', label: 'Agents & Memory',    icon: 'memory',           run: () => go('/ai-engine/memory'),       keywords: 'pattern weights gbm dataset learning' },

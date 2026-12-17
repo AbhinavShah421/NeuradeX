@@ -652,3 +652,37 @@ export interface OptimizationResult {
   efficientFrontier: EfficientFrontierPoint[];
   rebalancingActions: RebalancingAction[];
 }
+
+// ── Market news ──────────────────────────────────────────────────────────────
+export type NewsView = 'important' | 'news' | 'filings' | 'deals' | 'everything';
+export type NewsDirection = 'positive' | 'negative' | 'neutral' | 'mixed';
+
+export interface NewsItem {
+  id: number;
+  title: string;
+  source: string;
+  sources: string[];
+  url: string | null;
+  attachmentUrl: string | null;
+  nseText: string | null;
+  publishedAt: string | null;
+  firstSeenAt: string;
+  at: string;
+  status: 'pending' | 'done' | 'irrelevant' | 'failed';
+  eventType: string | null;
+  factSummary: string | null;
+  confidence: 'low' | 'medium' | 'high' | null;
+  method: string | null;
+  companies: { symbol: string; direction: NewsDirection | null; materiality: number | null; role: string | null }[];
+}
+
+export interface NewsFeed {
+  now: string;
+  view: NewsView;
+  items: NewsItem[];
+  counts: Record<NewsView | 'waiting', number>;
+  reader: string | null;
+  nseCheckedAt: string | null;
+  rssCheckedAt: string | null;
+  nseIntervalS: number;
+}

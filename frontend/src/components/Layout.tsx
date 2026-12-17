@@ -25,6 +25,7 @@ const INDICES = [
 // Main nav items (left of AI Engine)
 const NAV_LEFT = [
   { to: '/',             label: 'Dashboard' },
+  { to: '/news',         label: 'News' },
   { to: '/predictions',  label: 'Predictions' },
   { to: '/portfolio',    label: 'Portfolio' },
   { to: '/mutual-funds', label: 'Funds' },
@@ -348,7 +349,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               {NAV_LEFT.map(n => (
                 <Link key={n.to} to={n.to} className={`nd-mobile-nav-link${isActive(n.to) ? ' active' : ''}`}>
                   <span className="material-icons" style={{ fontSize: 20, color: 'var(--nd-text-3)' }}>
-                    {n.to === '/' ? 'dashboard' : n.to === '/predictions' ? 'psychology' : 'account_balance_wallet'}
+                    {n.to === '/' ? 'dashboard' : n.to === '/news' ? 'newspaper' : n.to === '/predictions' ? 'psychology' : 'account_balance_wallet'}
                   </span>
                   {n.label}
                 </Link>

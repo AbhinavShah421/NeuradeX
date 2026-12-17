@@ -11,6 +11,7 @@ news_llm_usage    tokens and estimated USD per IST day; the daily budget cap
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import date, datetime
 
@@ -68,6 +69,28 @@ DDL = [
         cost_usd      DOUBLE PRECISION NOT NULL DEFAULT 0
     )""",
 ]
+
+# ── News page feed ───────────────────────────────────────────────────────────
+# A feed can carry a pubDate later than the moment we read it (and bulk deals
+# are stamped 18:00), so an item is never shown as newer than when we saw it.
+_AT = "LEAST(COALESCE(i.published_at, i.first_seen_at), i.first_seen_at)"
+_LIVE = ("(i.published_at >= $1 OR (i.published_at IS NULL AND i.first_seen_at >= $1)) "
+         "AND COALESCE(i.route, '') NOT LIKE 'hist%'")
+_FACTS_JOIN = """LEFT JOIN LATERAL (
+    SELECT max(f.materiality) AS top,
+           json_agg(json_build_object('symbol', f.symbol, 'direction', f.direction,
+                                      'materiality', f.materiality, 'role', f.role)
+                    ORDER BY f.materiality DESC NULLS LAST, f.symbol)::text AS companies
+    FROM news_facts f WHERE f.item_id = i.id) fx ON true"""
+# Fixed SQL fragments: the caller picks a key, never supplies text.
+VIEWS = {
+    "important": ("(fx.top >= 3 AND COALESCE(i.event_type, '') NOT IN ('routine', 'price_recap') "
+                  "AND COALESCE(i.novelty, '') <> 'price_recap' AND i.source <> 'nse_deals')"),
+    "news": "(i.source NOT IN ('nse_ann', 'nse_deals'))",
+    "filings": "(i.source = 'nse_ann' AND COALESCE(i.event_type, '') <> 'routine')",
+    "deals": "(i.source = 'nse_deals')",
+    "everything": "(true)",
+}
 
 _NORM = re.compile(r"[^a-z0-9]+")
 
@@ -205,6 +228,38 @@ class Store:
                      AND published_at >= $1 AND published_at < $2
                    ORDER BY published_at""", since, until)
         return [dict(r) for r in rows]
+
+    async def feed(self, since: datetime, view: str = "important", symbol: str | None = None,
+                   direction: str | None = None, q: str | None = None,
+                   limit: int = 100) -> list[dict]:
+        """Newest-first items for the News page, one row per story with every
+        company it names. Parked history (hist_*) never appears here."""
+        like = "%" + re.sub(r"([\\%_])", r"\\\1", q) + "%" if q else None
+        async with self.pool.acquire() as c:
+            rows = await c.fetch(
+                f"""SELECT i.id, i.title, i.source, i.sources, i.category, i.url, i.attachment_url,
+                          i.extra->>'nse_text' AS nse_text, i.symbol_hint, i.published_at,
+                          i.first_seen_at, {_AT} AS at, i.status, i.event_type, i.novelty,
+                          i.fact_summary, i.confidence, i.method, i.model, fx.companies
+                   FROM news_items i {_FACTS_JOIN}
+                   WHERE {_LIVE} AND {VIEWS[view]}
+                     AND ($2::text IS NULL OR i.symbol_hint = $2 OR EXISTS (
+                          SELECT 1 FROM news_facts s WHERE s.item_id = i.id AND s.symbol = $2))
+                     AND ($3::text IS NULL OR EXISTS (
+                          SELECT 1 FROM news_facts s WHERE s.item_id = i.id AND s.direction = $3))
+                     AND ($4::text IS NULL OR i.title ILIKE $4 OR i.fact_summary ILIKE $4)
+                   ORDER BY at DESC, i.id DESC LIMIT $5""",
+                since, symbol, direction, like, limit)
+        return [{**dict(r), "companies": json.loads(r["companies"] or "[]")} for r in rows]
+
+    async def feed_counts(self, since: datetime) -> dict:
+        """Items per view, plus how many are still waiting for the LLM."""
+        cols = ", ".join(f"count(*) FILTER (WHERE {w}) AS {v}" for v, w in VIEWS.items())
+        async with self.pool.acquire() as c:
+            r = await c.fetchrow(
+                f"""SELECT {cols}, count(*) FILTER (WHERE i.status = 'pending') AS waiting
+                    FROM news_items i {_FACTS_JOIN} WHERE {_LIVE}""", since)
+        return dict(r)
 
     async def stats(self) -> dict:
         async with self.pool.acquire() as c:
