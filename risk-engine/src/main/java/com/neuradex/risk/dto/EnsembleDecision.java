@@ -39,4 +39,9 @@ public class EnsembleDecision {
 
     @JsonProperty("portfolio_value")
     private double portfolioValue;
+
+    // Who produced the decision. "backend-ensemble" (set by ensemble-engine's
+    // on_backend_decision) means a paper session has already entered it after its
+    // full gate stack; the microservice ensemble's own decisions carry no source.
+    private String source;
 }
