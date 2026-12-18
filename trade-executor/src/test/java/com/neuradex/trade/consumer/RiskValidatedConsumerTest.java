@@ -175,15 +175,13 @@ class RiskValidatedConsumerTest {
     }
 
     @Test
-    void sellOnASymbolNotHeldStillExecutesNormally() {
-        when(tradeModeConfig.isPaperMode()).thenReturn(true);
-        TradeOutcome outcome = TradeOutcome.builder()
-                .tradeId("t2").symbol("HDFC").action("SELL").fillPrice(1599.2).fillQty(10).build();
-        when(paperTradingService.execute(any())).thenReturn(outcome);
-
+    void sellOnASymbolNotHeldIsIgnoredRatherThanOpeningAShort() {
+        // A session's exit arriving after the executor already closed the leg
+        // (square-off, manual close) must not open a short nobody holds.
         consumer().onRiskValidated(validated("SELL", 0.90));
 
-        verify(rabbitTemplate).convertAndSend("trade.outcomes", "", outcome);
-        verifyNoInteractions(positionMonitor);
+        verifyNoInteractions(paperTradingService, growwOrderService, positionMonitor);
+        verify(rabbitTemplate, never()).convertAndSend(any(String.class), any(String.class), any(Object.class));
+        assertThat(positions.size()).isZero();
     }
 }

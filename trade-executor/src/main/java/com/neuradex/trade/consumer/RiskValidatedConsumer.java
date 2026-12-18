@@ -61,6 +61,19 @@ public class RiskValidatedConsumer {
                 return;
             }
 
+            // ── A SELL on something we do not hold is a late exit, not a short ──
+            // Paper sessions publish their exits down this chain. When the executor
+            // already closed the leg (square-off, a manual close, a restart that
+            // lost it) the session's SELL arrives with nothing to close. Opening it
+            // would start a short that no session holds and nothing will close
+            // until the square-off. No producer sends short entries, and short
+            // entries measured as losing everywhere (2026-11-25).
+            if (held == null && "SELL".equals(validated.getAction())) {
+                log.info("Ignored SELL {} @ {} — not holding it (this executor opens no shorts)",
+                        symbol, validated.getCurrentPrice());
+                return;
+            }
+
             // ── Refuse to stack a second position on a symbol already held ─────
             // Observed 2026-09-09: MIDHANI opened at 09:40, 09:42 and 09:42 — three
             // positions on one symbol inside two minutes, two of them at an

@@ -89,6 +89,20 @@ public class RiskValidatorService {
             takeProfit = price - atr * atrProfitMultiplier;
         }
 
+        // A session-gated position is exited by its session, which publishes the
+        // SELL down this same chain. A stop and target here gave the executor its
+        // own, much tighter exits (about 2x and 3x the 1-minute ATR), so the two
+        // books closed the same entry at different times: all 11 paper trades both
+        // had closed, 2026-12-16 to 12-18, disagreed (STUDDS: session +891,
+        // executor -10).
+        // Zero levels leave the executor only its same-day square-off, which stays
+        // as the backstop if a session dies holding. Sizing still uses the
+        // ATR stop distance below.
+        if (sessionGated) {
+            stopLoss = 0.0;
+            takeProfit = 0.0;
+        }
+
         // Risk per share = stop distance; max risk = portfolio * maxRiskPct
         double maxRiskCapital = portfolio * maxRiskPct;
         double sharesFromRisk = maxRiskCapital / stopDistance;

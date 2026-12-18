@@ -234,7 +234,11 @@ async def on_backend_decision(raw: dict) -> None:
                       or payload.get("agreementScore") or 0.0)
 
     meta_win_prob = predict_win_probability(votes, conf, settings.MLFLOW_TRACKING_URI)
-    if meta_win_prob is not None and meta_win_prob < settings.META_WIN_PROB_GATE:
+    # The gate scores entries. A SELL here is a paper session's exit from a
+    # position it already holds; holding it back would leave the executor's leg
+    # open after the session closed, until the 14:45 square-off.
+    if action != "SELL" and meta_win_prob is not None \
+            and meta_win_prob < settings.META_WIN_PROB_GATE:
         logger.info("Meta-model gate: WIN_PROB=%.3f < %.3f — downgrading %s to HOLD",
                     meta_win_prob, settings.META_WIN_PROB_GATE, action)
         action = "HOLD"
