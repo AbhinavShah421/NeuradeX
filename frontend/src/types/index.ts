@@ -738,6 +738,22 @@ export interface GapStat {
   verdict: string;
 }
 
+/** One header-ticker index quote. `delayed` marks SENSEX from Yahoo (~15 min). */
+export interface IndexQuote {
+  name: string;
+  last: number;
+  change: number | null;
+  pct: number | null;
+  source: 'nse' | 'yahoo';
+  delayed: boolean;
+  at?: string;
+}
+
+export interface IndexQuotes {
+  indices: IndexQuote[];
+  asOf: string;
+}
+
 export interface GapBoardData {
   board: GapBoardDoc | null;
   lastError: string | null;

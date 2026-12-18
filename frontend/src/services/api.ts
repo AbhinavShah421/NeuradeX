@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
-import { GapBoardData, NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
+import { GapBoardData, IndexQuotes, NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -1518,6 +1518,12 @@ class ApiService {
 
   async liveHistory(date?: string): Promise<ApiResponse<any>> {
     const response = await this.api.get('/api/live-trading/history', { params: date ? { date } : {} });
+    return response.data;
+  }
+
+  /** Header-ticker index quotes (NSE, with SENSEX from Yahoo). Cached 20 s server-side. */
+  async indices(signal?: AbortSignal): Promise<ApiResponse<IndexQuotes>> {
+    const response = await this.api.get('/api/indices', { signal, timeout: 10000 });
     return response.data;
   }
 
