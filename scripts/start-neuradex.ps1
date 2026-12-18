@@ -46,8 +46,20 @@ if (-not $dockerReady) {
     # Do NOT exit: VS Code + Claude Code should still launch so the user can see status.
 }
 
-# Ollama runs inside Docker (stock-prediction-ollama container).
-# Do NOT start host Ollama here - it would bind port 11434 and block the container.
+# Two Ollamas run here:
+#   - the Docker container stock-prediction-ollama on port 11434 (CPU), and
+#   - the host Ollama app on port 11435 (GPU, OLLAMA_HOST=0.0.0.0:11435), which the
+#     backend, session-runner and news-service actually call (LLM_API_URL).
+# Make sure the host one is up. The NeuradeX-OllamaWatchdog task keeps it up after.
+$hostOllamaUp = $false
+try { Invoke-RestMethod "http://127.0.0.1:11435/api/version" -TimeoutSec 5 -ErrorAction Stop | Out-Null; $hostOllamaUp = $true } catch {}
+if (-not $hostOllamaUp) {
+    $ollamaApp = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama app.exe'
+    if (Test-Path $ollamaApp) {
+        Write-Host "  Starting host Ollama (GPU, port 11435)..." -ForegroundColor Yellow
+        Start-Process -FilePath $ollamaApp -WindowStyle Hidden
+    }
+}
 
 # Bootstrap .env.ngrok so docker compose never fails on a missing env_file.
 # Written only when the file is absent (e.g. fresh clone / first cold boot).
@@ -196,9 +208,12 @@ if ($anyDown) {
     Start-Sleep -Seconds 5
 
     # ── Clean restart ──────────────────────────────────────────────────────
-    # Kill any host-level Ollama process that may be squatting port 11434
-    # (Docker now runs Ollama; a host Ollama would block the container's port bind).
-    $ollamaProcs = Get-Process "ollama" -ErrorAction SilentlyContinue
+    # Stop a host Ollama only if it is squatting the container's port 11434.
+    # The host GPU Ollama on 11435 is the one trading and news call; killing every
+    # "ollama" process here took it down with the squatter.
+    $ollamaProcs = Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue |
+                   ForEach-Object { Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue } |
+                   Where-Object { $_.Name -like 'ollama*' }
     if ($ollamaProcs) {
         Write-Host "  Stopping host Ollama (port 11434 must be free for Docker)..." -ForegroundColor Yellow
         $ollamaProcs | Stop-Process -Force -ErrorAction SilentlyContinue
