@@ -55,6 +55,7 @@ const CommandPalette: React.FC = () => {
     { id: 'live',   label: 'AI Engine — Live Analysis', icon: 'psychology', run: () => go('/ai-engine'),             keywords: 'ensemble analyze' },
     { id: 'agents', label: 'AI Agents',          icon: 'smart_toy',        run: () => go('/ai-engine/agents'),       keywords: 'llm ollama' },
     { id: 'memory', label: 'Agents & Memory',    icon: 'memory',           run: () => go('/ai-engine/memory'),       keywords: 'pattern weights gbm dataset learning' },
+    { id: 'gaps',   label: 'Gap Board',          icon: 'swap_vert',        run: () => go('/ai-engine/gap-board'),    keywords: 'scanner opening gap filings shadow validate' },
     { id: 'bt',     label: 'Backtesting',        icon: 'history_edu',      run: () => go('/ai-engine/backtest'),     keywords: 'simulate historical' },
     { id: 'paper',  label: 'Paper Trading',      icon: 'receipt_long',     run: () => go('/ai-engine/paper-trading'),keywords: 'practice' },
     { id: 'live2',  label: 'Live Trading',       icon: 'bolt',             run: () => go('/ai-engine/live-trading'), keywords: 'real groww mis' },

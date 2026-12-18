@@ -231,6 +231,14 @@ class Pipeline:
             symbol_hint=hint, category=row["category"] or "",
             attachment_url=row["attachment_url"] or "")
 
+    def prioritise(self, symbols: list[str]) -> None:
+        self.state["priority"] = (str(datetime.now(IST).date()),
+                                  sorted({s.strip().upper() for s in symbols if s.strip()}))
+
+    def priority(self) -> list[str]:
+        day, syms = self.state.get("priority") or ("", [])
+        return syms if day == str(datetime.now(IST).date()) else []
+
     # ── workers ──────────────────────────────────────────────────────────────
     async def run_text(self, limit: int = 40) -> int:
         provider = await self.provider()
@@ -242,7 +250,8 @@ class Pipeline:
             batch = OLLAMA_BATCH
             if limit == 0:
                 return 0
-        rows = await self.store.pending("text", limit if not need_company else 200)
+        rows = await self.store.pending("text", limit if not need_company else 200,
+                                        first=self.priority())
         if not rows:
             return 0
         uni = await self.ensure_universe()
@@ -271,7 +280,7 @@ class Pipeline:
             for r, _ in chunk:
                 f = got.get(str(r["id"]))
                 if f is not None:
-                    await self.store.save_facts(r, extract.settle_filing(r["source"], f), "llm",
+                    await self.store.save_facts(r, extract.settle_filing(r["source"], r["category"], f), "llm",
                                                 extract.model_name(provider))
                     done += 1
             missed = [r["id"] for r, _ in chunk if str(r["id"]) not in got]
@@ -293,7 +302,7 @@ class Pipeline:
             limit = min(limit, allowed)
             if limit == 0:
                 return 0
-        rows = await self.store.pending("pdf", limit)
+        rows = await self.store.pending("pdf", limit, first=self.priority())
         uni = await self.ensure_universe() if rows else None
         done = 0
         for r in rows:
@@ -321,7 +330,7 @@ class Pipeline:
                 await self.store.add_usage(usage)
             self.state["pdfs_today"] += 1
             if f is not None:
-                await self.store.save_facts(r, extract.settle_filing(r["source"], f), "llm_pdf",
+                await self.store.save_facts(r, extract.settle_filing(r["source"], r["category"], f), "llm_pdf",
                                             extract.model_name(provider))
                 done += 1
             else:

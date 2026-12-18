@@ -39,6 +39,7 @@ const NAV_LEFT = [
 const AI_ENGINE_ITEMS = [
   { to: '/ai-engine',               label: 'Live Analysis',   icon: 'psychology' },
   { to: '/ai-engine/agents',        label: 'AI Agents',       icon: 'smart_toy' },
+  { to: '/ai-engine/gap-board',     label: 'Gap Board',       icon: 'swap_vert' },
   { to: '/ai-engine/backtest',      label: 'Backtesting',     icon: 'history_edu' },
   { to: '/ai-engine/recordings',    label: 'Recordings',      icon: 'radio_button_checked' },
   { to: '/ai-engine/paper-trading', label: 'Paper Trading',   icon: 'receipt_long' },

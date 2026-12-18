@@ -153,13 +153,16 @@ class Store:
                 new += 1 if status else 0
         return new
 
-    async def pending(self, route: str, limit: int, max_attempts: int = 3) -> list:
+    async def pending(self, route: str, limit: int, max_attempts: int = 3,
+                      first: list[str] | None = None) -> list:
+        """Newest first, except that filings of the `first` symbols jump the queue."""
         async with self.pool.acquire() as c:
             return await c.fetch(
                 """SELECT * FROM news_items WHERE status = 'pending' AND route = $1
                    AND attempts < $3
-                   ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT $2""",
-                route, limit, max_attempts)
+                   ORDER BY COALESCE(symbol_hint = ANY($4::text[]), false) DESC,
+                            COALESCE(published_at, first_seen_at) DESC LIMIT $2""",
+                route, limit, max_attempts, first or [])
 
     async def mark_attempt(self, ids: list[int]) -> None:
         async with self.pool.acquire() as c:
@@ -223,11 +226,26 @@ class Store:
         from news_items, so the label exists whether or not the LLM ran."""
         async with self.pool.acquire() as c:
             rows = await c.fetch(
-                """SELECT symbol_hint AS symbol, category, title, published_at, attachment_url
-                   FROM news_items WHERE source = 'nse_ann' AND symbol_hint IS NOT NULL
-                     AND published_at >= $1 AND published_at < $2
-                   ORDER BY published_at""", since, until)
+                """SELECT i.symbol_hint AS symbol, i.category, i.title, i.published_at,
+                          i.attachment_url, i.status, i.event_type, i.method,
+                          i.fact_summary, f.direction, f.materiality
+                   FROM news_items i LEFT JOIN news_facts f
+                     ON f.item_id = i.id AND f.symbol = i.symbol_hint
+                   WHERE i.source = 'nse_ann' AND i.symbol_hint IS NOT NULL
+                     AND i.published_at >= $1 AND i.published_at < $2
+                   ORDER BY i.published_at""", since, until)
         return [dict(r) for r in rows]
+
+    async def unpark(self, symbols: list[str], since: datetime) -> int:
+        """Move these stocks' recent filings out of the parked history
+        (hist_*) so the LLM reads them."""
+        async with self.pool.acquire() as c:
+            r = await c.execute(
+                """UPDATE news_items SET route = substr(route, 6)
+                   WHERE source = 'nse_ann' AND status = 'pending' AND published_at >= $2
+                     AND route IN ('hist_text', 'hist_pdf') AND symbol_hint = ANY($1::text[])""",
+                symbols, since)
+        return int(r.split()[-1])
 
     async def feed(self, since: datetime, view: str = "important", symbol: str | None = None,
                    direction: str | None = None, q: str | None = None,

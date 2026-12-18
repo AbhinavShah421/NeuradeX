@@ -288,16 +288,39 @@ def validate_facts(raw: dict, ids: set[str], universe) -> tuple[list[dict], int]
     return out, rejected
 
 
-def settle_filing(source: str, facts: dict) -> dict:
-    """An exchange filing is primary news, never a recap of a price move. The
-    local model tags some that way, which would hide them from the News page
-    and from /catalysts (both drop recaps)."""
-    if source == "nse_ann":
-        if facts.get("event_type") == "price_recap":
-            facts = {**facts, "event_type": "other"}
-        if facts.get("novelty") == "price_recap":
-            facts = {**facts, "novelty": "new"}
-    return facts
+# NSE files every announcement under a category the company chose. Where the
+# model's event type says nothing ("routine", "other"), that category is the
+# better label: the 8B model called a Rs 965 crore buyback routine.
+_CATEGORY_EVENTS = (
+    ("buyback", "dividend_buyback"), ("dividend", "dividend_buyback"),
+    ("receiving of orders", "order_win"), ("awarding of order", "order_win"),
+    ("acquisition", "m_and_a"), ("amalgamation", "m_and_a"), ("merger", "m_and_a"),
+    ("scheme of arrangement", "m_and_a"), ("credit rating", "rating_change"),
+    ("financial result", "earnings"), ("integrated filing- financial", "earnings"),
+    ("insolvency", "legal"), ("litigation", "legal"),
+    ("capacity addition", "capacity_expansion"), ("raising of funds", "fundraise"),
+    ("preferential issue", "fundraise"), ("qualified institution", "fundraise"),
+)
+
+
+def settle_filing(source: str, category: str | None, facts: dict) -> dict:
+    """Correct labels on an exchange filing that would hide it from the News
+    page and /catalysts, which drop recaps and routine items. A filing is
+    primary news, never a recap of a price move."""
+    if source != "nse_ann":
+        return facts
+    out = dict(facts)
+    if out.get("novelty") == "price_recap":
+        out["novelty"] = "new"
+    if out.get("event_type") in ("price_recap", "routine", "other"):
+        c = (category or "").lower()
+        named = next((e for k, e in _CATEGORY_EVENTS if k in c), None)
+        top = max((x.get("materiality") or 0 for x in out.get("companies") or []), default=0)
+        if named:
+            out["event_type"] = named
+        elif out["event_type"] == "price_recap" or top >= 3:
+            out["event_type"] = "other"      # rated as price-moving, so not routine
+    return out
 
 
 async def _call_ollama(content: list[dict], max_tokens: int, usage: Usage) -> dict | None:

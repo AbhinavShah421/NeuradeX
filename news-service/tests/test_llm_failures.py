@@ -20,7 +20,8 @@ class FakeStore:
     async def spent_today(self):
         return 0.0
 
-    async def pending(self, route, limit, max_attempts=3):
+    async def pending(self, route, limit, max_attempts=3, first=None):
+        self.first = first
         return self.rows[:limit] if route == "text" else []
 
     async def mark_attempt(self, ids):
@@ -143,3 +144,18 @@ def test_item_level_failure_spends_attempts_only_for_missing_items(monkeypatch):
 
 async def _async(v):
     return v
+
+
+def test_priority_symbols_reach_the_queue_and_expire_with_the_day(monkeypatch):
+    store = FakeStore(_rows(2))
+
+    async def read(items, uni, usage):
+        return _ok(items, uni, usage)
+
+    monkeypatch.setattr(extract, "extract_text_batch", read)
+    p = _pipe(store, monkeypatch, provider="anthropic")
+    p.prioritise(["cesc", "CESC ", "", "CREDITACC"])
+    assert asyncio.run(p.run_text()) == 2
+    assert store.first == ["CESC", "CREDITACC"]
+    p.state["priority"] = ("2000-01-01", ["CESC"])
+    assert p.priority() == []

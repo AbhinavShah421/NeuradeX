@@ -18,6 +18,13 @@ const SUB_NAV = [
     description: 'Agent health, weights & performance',
   },
   {
+    to: '/ai-engine/gap-board',
+    exact: false,
+    label: 'Gap Board',
+    icon: 'swap_vert',
+    description: 'Biggest opening gaps, with the evidence to check them',
+  },
+  {
     to: '/ai-engine/backtest',
     exact: false,
     label: 'Backtesting',

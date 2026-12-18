@@ -686,3 +686,63 @@ export interface NewsFeed {
   rssCheckedAt: string | null;
   nseIntervalS: number;
 }
+
+// ── Opening gap board (scanner, shadow) ──────────────────────────────────────
+// `mkt_o2c` arrives as `mktO2c`; `o2c` has no underscore, so it is unchanged.
+export type GapBucket = 'gapDown' | 'gapUp';
+
+export interface GapEntry {
+  symbol: string;
+  gapPct: number;
+  iep: number;
+  prevClose: number;
+  avgVolume: number;
+  hasFiling: boolean;
+  hasResults: boolean;
+  unread?: number;
+  filings: { category: string | null; at: string | null; url?: string | null;
+             summary?: string | null; direction?: string | null; materiality?: number | null }[];
+  news: { eventType: string | null; direction: string | null; materiality: number | null; summary: string | null;
+          knownAt?: string | null; source?: string | null; method?: string | null; title?: string | null; url?: string | null }[];
+}
+
+export interface GapBoardDoc extends Record<GapBucket, GapEntry[]> {
+  day: string;
+  eligible: number;
+  preopenAt: string;
+  prevSession: string;
+  labelsTo: string;
+  labelled?: boolean;
+  unread?: number;
+}
+
+export interface GapResult {
+  symbol: string;
+  open: number;
+  close: number;
+  o2c: number;
+  hasFiling: boolean;
+}
+
+export interface GapDay extends Record<GapBucket, GapResult[]> {
+  day: string;
+  mktO2c: number;
+  fidelity: { gapDown: number; gapUp: number; of: number };
+}
+
+export interface GapStat {
+  nDays: number;
+  meanLift: number | null;
+  t: number | null;
+  pctDaysPositive: number | null;
+  verdict: string;
+}
+
+export interface GapBoardData {
+  board: GapBoardDoc | null;
+  lastError: string | null;
+  grades: {
+    summary: { nDays: number } & Partial<Record<GapBucket, { portfolioNetAll: GapStat; portfolioNetNoFiling: GapStat }>>;
+    days: GapDay[];
+  };
+}

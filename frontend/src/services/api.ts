@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
-import { NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
+import { GapBoardData, NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -1518,6 +1518,12 @@ class ApiService {
 
   async liveHistory(date?: string): Promise<ApiResponse<any>> {
     const response = await this.api.get('/api/live-trading/history', { params: date ? { date } : {} });
+    return response.data;
+  }
+
+  /** The scanner's shadow opening gap board plus its graded track record. */
+  async gapBoard(day?: string, signal?: AbortSignal): Promise<ApiResponse<GapBoardData>> {
+    const response = await this.api.get('/api/gap-board', { params: day ? { day } : {}, signal, timeout: 15000 });
     return response.data;
   }
 

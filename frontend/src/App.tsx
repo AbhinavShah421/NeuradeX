@@ -24,6 +24,7 @@ import Settings from './pages/Settings';
 import SystemMap from './pages/SystemMap';
 import Controls from './pages/Controls';
 import News from './pages/News';
+import GapBoard from './pages/GapBoard';
 import './styles/globals.css';
 
 const App: React.FC = () => {
@@ -52,6 +53,7 @@ const App: React.FC = () => {
                   <Route path="/ai-engine" element={<AIEngineLayout />}>
                     <Route index element={<AIEngine />} />
                     <Route path="agents" element={<AIAgent />} />
+                    <Route path="gap-board" element={<GapBoard />} />
                     <Route path="models-control" element={<Navigate to="/ai-engine/memory" replace />} />
                     <Route path="backtest" element={<Backtest />} />
                     <Route path="recordings" element={<Recordings />} />

@@ -86,3 +86,74 @@ def test_aggregate_counts_days_and_treats_empty_filter_days_as_cash():
     assert gd["portfolio_net_no_filing"]["mean_lift"] == 0.0
     assert gd["filing_minus_no_filing"]["n_days"] == 0
     assert "insufficient sample" in gd["portfolio_net_all"]["verdict"]
+
+
+def test_label_counts_unread_filings_and_keeps_the_evidence():
+    b = gb.build_board([_pre("A", 90, 100), _pre("C", 108, 100)], VOL)
+    f = {"A": [{"category": "Updates", "at": "t", "url": "https://x/a.pdf", "results": False}]}
+    gb.label(b, f, {}, {"A": 1, "ZZZ": 4})
+    assert b["unread"] == 1 and b["gap_down"][0]["unread"] == 1 and b["gap_up"][0]["unread"] == 0
+    assert b["gap_down"][0]["filings"][0]["url"] == "https://x/a.pdf"
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.kv, self.h = {}, {}
+
+    async def get(self, k):
+        return self.kv.get(k)
+
+    async def set(self, k, v, ex=None):
+        self.kv[k] = v
+
+    async def hexists(self, k, f):
+        return f in self.h
+
+    async def hset(self, k, f, v):
+        self.h[f] = v
+
+
+def _io(monkeypatch, labels):
+    """gap_board_io with a fake store, a 2020 board and a scripted news service."""
+    import json
+    from datetime import date, timedelta
+
+    from app import gap_board_io as gio
+    rc = _FakeRedis()
+    day = date.today() - timedelta(days=1)
+    b = gb.build_board([_pre("A", 90, 100), _pre("B", 95, 100)], VOL)
+    b["eligible_symbols"] += [f"F{i}" for i in range(60)]
+    gb.label(b, {}, {})
+    b.update(day=str(day), prev_session=str(day - timedelta(days=1)), labels_to="09:15")
+    rc.kv[gio._BOARD_KEY.format(d=day)] = rc.kv[gio._LATEST_KEY] = json.dumps(b)
+
+    async def redis():
+        return rc
+
+    async def fake_labels(*a):
+        return labels
+
+    async def bhav(d):
+        return _bhav()
+
+    monkeypatch.setattr(gio, "_get_redis", redis)
+    monkeypatch.setattr(gio, "_labels", fake_labels)
+    monkeypatch.setattr(gio, "bhavcopy", bhav)
+    return gio, rc, str(day)
+
+
+def test_a_board_without_labels_is_not_graded_as_no_filing(monkeypatch):
+    import asyncio
+    gio, rc, day = _io(monkeypatch, ({}, {}, {}, False))
+    assert asyncio.run(gio.grade_pending(2)) == {"graded": []}
+    assert rc.h == {}
+
+
+def test_grading_fetches_missing_labels_first(monkeypatch):
+    import asyncio
+    import json
+    gio, rc, day = _io(monkeypatch, ({"A": [{"category": "x", "at": "t"}]}, {}, {}, True))
+    assert asyncio.run(gio.grade_pending(2)) == {"graded": [day]}
+    g = json.loads(rc.h[day])
+    assert next(r for r in g["gap_down"] if r["symbol"] == "A")["has_filing"] is True
+    assert json.loads(rc.kv[gio._LATEST_KEY])["labelled"] is True

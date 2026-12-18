@@ -85,17 +85,24 @@ def build_board(preopen: list[dict], avg_vol: dict[str, float], n: int = TOP_N) 
             "eligible_symbols": sorted(e["symbol"] for e in eligible)}
 
 
-def label(board: dict, filings: dict[str, list], facts: dict[str, list]) -> dict:
+def label(board: dict, filings: dict[str, list], facts: dict[str, list],
+          unread: dict[str, int] | None = None) -> dict:
     """Attach what was known before the open. `filings` is the study's label
-    (non-routine NSE announcements); `facts` are the LLM's extractions."""
+    (non-routine NSE announcements); `facts` are the LLM's extractions;
+    `unread` counts filings the LLM has still to read, per stock."""
     for bucket in ("gap_down", "gap_up"):
         for e in board[bucket]:
             f = filings.get(e["symbol"], [])
             e["has_filing"] = bool(f)
             e["has_results"] = any(x.get("results") for x in f)
-            e["filings"] = [{"category": x.get("category"), "at": x.get("at")} for x in f][:5]
-            e["news"] = [{k: x.get(k) for k in ("event_type", "direction", "materiality", "summary")}
-                         for x in facts.get(e["symbol"], [])][:5]
+            e["filings"] = [{k: x.get(k) for k in ("category", "at", "url", "summary", "event_type",
+                                                   "direction", "materiality")} for x in f][:5]
+            e["news"] = [{k: x.get(k) for k in ("event_type", "direction", "materiality", "summary",
+                                                "known_at", "source", "method", "title", "url")}
+                         for x in sorted(facts.get(e["symbol"], []),      # deals last, so they
+                                         key=lambda x: x.get("event_type") == "block_bulk_deal")][:5]  # cannot crowd out news
+            e["unread"] = int((unread or {}).get(e["symbol"], 0))
+    board["unread"] = sum(e["unread"] for b in ("gap_down", "gap_up") for e in board[b])
     return board
 
 
@@ -122,6 +129,7 @@ def grade_day(board: dict, bhav: dict[str, dict]) -> dict | None:
             b = bhav[e["symbol"]]
             rows.append({"symbol": e["symbol"], "gap_pct": e["gap_pct"],
                          "official_gap_pct": round((b["open"] / b["prev_close"] - 1) * 100, 2),
+                         "open": b["open"], "close": b["close"],
                          "o2c": round(r, 3), "lift": round(r - mkt, 3),
                          "has_filing": e.get("has_filing", False),
                          "has_results": e.get("has_results", False)})

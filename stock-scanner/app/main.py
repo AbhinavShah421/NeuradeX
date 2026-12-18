@@ -7,6 +7,7 @@ import logging
 from contextlib import asynccontextmanager
 
 import os
+from datetime import date
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 
@@ -114,10 +115,12 @@ async def gainers(limit: int = 25, min_change: float = 0.0):
 
 
 @app.get("/gap-board")
-async def gap_board():
-    """Today's opening gap board (pre-open auction, labelled with filings and
-    news known before the open). SHADOW ONLY — nothing trades on it."""
-    return {"board": await gap_board_io.latest(), **gap_board_io.state()}
+async def gap_board(day: date | None = None):
+    """The opening gap board (pre-open auction, labelled with filings and news
+    known before the open): the latest, or a past `day`. SHADOW ONLY — nothing
+    trades on it."""
+    board = await (gap_board_io.board_for(str(day)) if day else gap_board_io.latest())
+    return {"board": board, **gap_board_io.state()}
 
 
 @app.get("/gap-board/grades")

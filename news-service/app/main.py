@@ -15,7 +15,7 @@ from datetime import date, datetime, time as dtime, timedelta
 
 import asyncpg
 import redis.asyncio as aioredis
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 
 from app.elk_logger import get_logger, setup_logging
 
@@ -200,19 +200,38 @@ async def catalysts(day: str | None = None, cutoff: str = "09:15",
             "event_type": r["event_type"], "direction": r["direction"],
             "materiality": r["materiality"], "summary": r["fact_summary"],
             "known_at": r["known_at"].isoformat(), "source": r["source"], "method": r["method"],
-            "confidence": r["confidence"]})
+            "confidence": r["confidence"], "title": r["title"], "url": r["url"]})
     # Non-routine NSE filings, by category alone — the same definition the
     # gap/news study used, and available even when the LLM is not.
     filings: dict[str, list] = {}
+    unread: dict[str, int] = {}        # filings the LLM has still to read, per stock
     for f in await _pipe.store.nse_filings_between(since, until):
         if extract.nse_route(f["category"] or "") == "routine":
             continue
+        if f["status"] == "pending":
+            unread[f["symbol"]] = unread.get(f["symbol"], 0) + 1
         filings.setdefault(f["symbol"], []).append({
             "category": f["category"], "at": f["published_at"].isoformat(),
             "results": any(k in (f["category"] or "").lower() for k in RESULTS_KEYS),
-            "url": f["attachment_url"]})
+            "url": f["attachment_url"],
+            # What the LLM made of it, whatever event type it chose.
+            **({k: f[v] for k, v in (("summary", "fact_summary"), ("event_type", "event_type"),
+                                     ("direction", "direction"), ("materiality", "materiality"))}
+               if (f["method"] or "").startswith("llm") else {})})
     return {"day": str(d), "window_from": since.isoformat(), "window_to": until.isoformat(),
-            "symbols": len(out), "catalysts": out, "filings": filings}
+            "symbols": len(out), "catalysts": out, "filings": filings, "unread": unread}
+
+
+@app.post("/prioritise")
+async def prioritise(symbols: list[str] = Body(..., embed=True, max_length=50)):
+    """Read these stocks' filings before the rest of the queue, for the rest
+    of the day. The scanner sends its gap board here at the open, when the
+    local model is limited to one small batch a minute. Recent filings that a
+    backfill parked as history are brought back so they get read too."""
+    _pipe.prioritise(symbols)
+    syms = _pipe.priority()
+    moved = await _pipe.store.unpark(syms, datetime.now(IST) - timedelta(days=7))
+    return {"priority": len(syms), "unparked": moved}
 
 
 @app.post("/backfill/nse")

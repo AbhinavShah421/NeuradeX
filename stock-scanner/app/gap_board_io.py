@@ -107,7 +107,9 @@ async def _previous_sessions(day: date, k: int = 5) -> list[tuple[date, dict]]:
     return out
 
 
-async def _labels(day: date, prev_session: date, cutoff: str) -> tuple[dict, dict]:
+async def _labels(day: date, prev_session: date, cutoff: str) -> tuple[dict, dict, dict, bool]:
+    """(filings, facts, unread, ok). ok is False when the news service could not answer:
+    "we do not know" must never be recorded as "no filing"."""
     try:
         async with httpx.AsyncClient(timeout=20) as c:
             r = await c.get(f"{NEWS_URL}/catalysts", params={
@@ -115,10 +117,51 @@ async def _labels(day: date, prev_session: date, cutoff: str) -> tuple[dict, dic
                 "prev_close": str(prev_session)})
             r.raise_for_status()
             j = r.json()
-        return j.get("filings") or {}, j.get("catalysts") or {}
+        return j.get("filings") or {}, j.get("catalysts") or {}, j.get("unread") or {}, "filings" in j
     except Exception as e:
         logger.warning("gap board: news-service labels unavailable: %s", e)
-        return {}, {}
+        return {}, {}, {}, False
+
+
+async def _save(board: dict) -> None:
+    """Store the board under its day, and as latest unless a newer one exists."""
+    rc = await _get_redis()
+    blob = json.dumps(board)
+    await rc.set(_BOARD_KEY.format(d=board["day"]), blob, ex=30 * 86400)
+    newest = await latest()
+    if not newest or newest["day"] <= board["day"]:
+        await rc.set(_LATEST_KEY, blob, ex=30 * 86400)
+
+
+async def _read_first(boards: list[dict]) -> None:
+    """Ask the news service to read these boards' filings before its backlog."""
+    syms = sorted({e["symbol"] for d in boards for b in ("gap_down", "gap_up")
+                   for e in d[b] if e.get("unread")})[:50]
+    if not syms:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=10) as c:
+            (await c.post(f"{NEWS_URL}/prioritise", json={"symbols": syms})).raise_for_status()
+    except Exception as e:
+        logger.warning("gap board: could not prioritise filings: %s", e)
+
+
+async def relabel(board: dict) -> bool:
+    """Re-read the labels for the board's own pre-open window. Filings carry
+    exchange timestamps, so reading the window later adds no lookahead; what
+    changes is that the LLM has had time to read them."""
+    filings, facts, unread, ok = await _labels(date.fromisoformat(board["day"]),
+                                               date.fromisoformat(board["prev_session"]),
+                                               board.get("labels_to") or "09:15")
+    if not ok:
+        return False
+    was_waiting = bool(board.get("unread")) or not board.get("labelled")
+    gb.label(board, filings, facts, unread)
+    board["labelled"] = True
+    if was_waiting and not board["unread"]:
+        board["read_at"] = datetime.now(IST).isoformat(timespec="seconds")
+    await _save(board)
+    return True
 
 
 async def build(final: bool = False) -> dict:
@@ -138,16 +181,14 @@ async def build(final: bool = False) -> dict:
         return {"status": "error", "error": f"only {len(prev)} previous bhavcopies available"}
     board = gb.build_board(gb.parse_preopen(payload), gb.avg_volumes([b for _, b in prev]))
     cutoff = min(now.strftime("%H:%M"), "09:15")
-    filings, facts = await _labels(now.date(), prev[0][0], cutoff)
-    gb.label(board, filings, facts)
+    filings, facts, unread, labelled = await _labels(now.date(), prev[0][0], cutoff)
+    gb.label(board, filings, facts, unread)
     board.update({"day": str(now.date()), "built_at": now.isoformat(timespec="seconds"),
                   "preopen_at": ts.strftime("%H:%M:%S"), "final": final,
                   "prev_session": str(prev[0][0]), "labels_to": cutoff,
-                  "news_available": bool(filings or facts)})
-    rc = await _get_redis()
-    blob = json.dumps(board)
-    await rc.set(_BOARD_KEY.format(d=now.date()), blob, ex=30 * 86400)
-    await rc.set(_LATEST_KEY, blob, ex=30 * 86400)
+                  "labelled": labelled})
+    await _save(board)
+    await _read_first([board])
     logger.info("gap board %s: %d eligible, downs=%s ups=%s",
                 "final" if final else "prelim", board["eligible"],
                 [e["symbol"] for e in board["gap_down"]], [e["symbol"] for e in board["gap_up"]])
@@ -170,7 +211,13 @@ async def grade_pending(days_back: int = 10) -> dict:
         bhav = await bhavcopy(d)
         if not bhav:
             continue
-        g = gb.grade_day(json.loads(raw), bhav)
+        board = json.loads(raw)
+        if not board.get("labelled"):
+            # Built while the news service was down; ungraded until it answers.
+            if not await relabel(board):
+                _state["last_error"] = f"{d}: not graded, filing labels unavailable"
+                continue
+        g = gb.grade_day(board, bhav)
         if g is None:
             continue
         g["day"] = str(d)
@@ -178,6 +225,11 @@ async def grade_pending(days_back: int = 10) -> dict:
         done.append(str(d))
     _state["graded_at"] = datetime.now(IST).isoformat(timespec="seconds")
     return {"graded": done}
+
+
+async def board_for(day: str) -> dict | None:
+    raw = await (await _get_redis()).get(_BOARD_KEY.format(d=day))
+    return json.loads(raw) if raw else None
 
 
 async def latest() -> dict | None:
@@ -210,6 +262,15 @@ async def gap_board_loop() -> None:
                     if res["status"] in ("ok", "stale"):
                         built.add("final")
                     _state["last_error"] = res.get("error")
+            # Keep recent boards' labels current until the LLM has read every
+            # filing on them.
+            waiting = []
+            for i in range(4):
+                board = await board_for(str(now.date() - timedelta(days=i)))
+                if board and (board.get("unread") or not board.get("labelled")):
+                    await relabel(board)
+                    waiting.append(board)
+            await _read_first(waiting)
             if now.hour >= 18 and (_state["graded_at"] or "")[:13] != now.isoformat()[:13]:
                 await grade_pending()
             for k in list(_state["built"]):

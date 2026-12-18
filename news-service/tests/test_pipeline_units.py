@@ -181,8 +181,21 @@ def test_scanned_pdf_has_no_text_layer():
 
 def test_a_filing_is_never_labelled_a_price_recap():
     f = {"event_type": "price_recap", "novelty": "price_recap", "summary": "s"}
-    assert extract.settle_filing("nse_ann", f) == {"event_type": "other", "novelty": "new", "summary": "s"}
-    assert extract.settle_filing("et_markets", f) == f      # a press recap stays a recap
+    assert extract.settle_filing("nse_ann", "Updates", f) == {
+        "event_type": "other", "novelty": "new", "summary": "s"}
+    assert extract.settle_filing("et_markets", None, f) == f      # a press recap stays a recap
+
+
+def test_nse_category_replaces_a_vague_event_type_only():
+    def settled(category, event, materiality=1):
+        return extract.settle_filing("nse_ann", category, {
+            "event_type": event, "novelty": "new",
+            "companies": [{"symbol": "X", "materiality": materiality}]})["event_type"]
+    assert settled("Buyback", "routine") == "dividend_buyback"
+    assert settled("Bagging/Receiving of orders/contracts", "other") == "order_win"
+    assert settled("Acquisition", "regulatory_action") == "regulatory_action"   # specific: kept
+    assert settled("Outcome of Board Meeting", "routine", 3) == "other"
+    assert settled("Updates", "routine", 1) == "routine"
 
 
 def test_feed_rejects_an_unknown_view():
