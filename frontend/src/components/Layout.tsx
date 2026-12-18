@@ -42,6 +42,7 @@ const AI_ENGINE_ITEMS = [
   { to: '/ai-engine/backtest',      label: 'Backtesting',     icon: 'history_edu' },
   { to: '/ai-engine/recordings',    label: 'Recordings',      icon: 'radio_button_checked' },
   { to: '/ai-engine/paper-trading', label: 'Paper Trading',   icon: 'receipt_long' },
+  { to: '/ai-engine/paper-scorecard', label: 'Paper Scorecard', icon: 'scoreboard' },
   { to: '/ai-engine/memory',        label: 'Agents & Memory', icon: 'memory' },
   { to: '/ai-engine/live-trading',  label: 'Live Trading',    icon: 'bolt' },
 ];

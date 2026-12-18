@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
-import { GapBoardData, IndexQuotes, NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
+import { GapBoardData, IndexQuotes, PaperScorecard, NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -1530,6 +1530,12 @@ class ApiService {
   /** The scanner's shadow opening gap board plus its graded track record. */
   async gapBoard(day?: string, signal?: AbortSignal): Promise<ApiResponse<GapBoardData>> {
     const response = await this.api.get('/api/gap-board', { params: day ? { day } : {}, signal, timeout: 15000 });
+    return response.data;
+  }
+
+  /** Paper results per trading day, judged across days. */
+  async paperScorecard(days = 90, signal?: AbortSignal): Promise<ApiResponse<PaperScorecard>> {
+    const response = await this.api.get('/api/paper-scorecard', { params: { days }, signal, timeout: 15000 });
     return response.data;
   }
 

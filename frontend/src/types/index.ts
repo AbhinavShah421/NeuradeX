@@ -758,6 +758,69 @@ export interface IndexQuotes {
   asOf: string;
 }
 
+/** Paper-trading scorecard. Keys are camelCased by the axios interceptor. */
+export interface DayStat {
+  nDays: number;
+  mean: number | null;
+  t: number | null;
+  pctDaysPositive: number | null;
+  verdict: string;
+}
+
+export interface PaperBook {
+  n: number;
+  open: number;
+  wins: number;
+  pnlAbs: number;
+  avgPct: number | null;
+  avgPriceRet: number | null;
+}
+
+export interface PaperTrade {
+  book: 'session' | 'executor';
+  symbol: string;
+  opened: string;
+  closed: string | null;
+  pnlPct: number | null;
+  pnlAbs: number | null;
+  entryPrice: number | null;
+  exitPrice: number | null;
+  exitReason: string | null;
+}
+
+export interface PaperDay {
+  day: string;
+  final: boolean;
+  niftyO2c: number | null;
+  session: PaperBook;
+  executor: PaperBook;
+  exitGap: number | null;
+  exitPairs: number;
+  trades: PaperTrade[];
+}
+
+export interface PaperScorecard {
+  asOf: string;
+  since: string;
+  niftyAvailable: boolean;
+  summary: {
+    nDays: number;
+    trades: number;
+    wins: number;
+    pnlAbs: number;
+    daysPositive: number;
+    perTradeNet: DayStat;
+    rupeesPerDay: DayStat;
+    sessionMinusExecutorExits: DayStat;
+    exitPairs: number;
+    byExitReason: { reason: string; n: number; wins: number; avgPct: number; pnlAbs: number }[];
+    skippedNonTradingDays: string[];
+    minDays: number;
+    tEstablished: number;
+  };
+  days: PaperDay[];
+}
+
 export interface GapBoardData {
   board: GapBoardDoc | null;
   lastError: string | null;

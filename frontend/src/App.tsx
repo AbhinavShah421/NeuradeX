@@ -25,6 +25,7 @@ import SystemMap from './pages/SystemMap';
 import Controls from './pages/Controls';
 import News from './pages/News';
 import GapBoard from './pages/GapBoard';
+import PaperScorecard from './pages/PaperScorecard';
 import './styles/globals.css';
 
 const App: React.FC = () => {
@@ -58,6 +59,7 @@ const App: React.FC = () => {
                     <Route path="backtest" element={<Backtest />} />
                     <Route path="recordings" element={<Recordings />} />
                     <Route path="paper-trading" element={<PaperTrading />} />
+                    <Route path="paper-scorecard" element={<PaperScorecard />} />
                     <Route path="live-trading" element={<LiveTrading />} />
                     <Route path="memory" element={<PatternMemory />} />
                   </Route>
