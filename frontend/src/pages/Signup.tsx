@@ -157,7 +157,7 @@ const Signup: React.FC = () => {
         api_secret: apiSecret.trim(),
       });
       if (res.status === 'success' && res.data) {
-        setAuth(res.data.token, res.data.broker, res.data.expires_at, res.data.user_id, res.data.email);
+        setAuth(res.data.token, res.data.broker, res.data.expiresAt, res.data.userId, res.data.email);
         apiService.getProfile().then(p => {
           if (p.status === 'success' && p.data) setProfile(p.data);
         }).catch(() => {});

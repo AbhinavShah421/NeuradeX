@@ -1,4 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
+import { useAuthStore } from '../stores/authStore';
 import { GapBoardData, IndexQuotes, PaperScorecard, NewsFeed, Stock, Prediction, Portfolio, ApiResponse, RiskMetrics, StressTestResult, FactorAnalysis, OptimizationResult, OrderRequest, OrderResponse, AIAnalysis, AgentStock, BacktestResult, LiveSignal, LoginRequest, AuthResponse, SignupSendOtpRequest, SignupVerifyOtpRequest, SignupCompleteRequest, MarketGainersData } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
@@ -32,6 +33,28 @@ function attachAuth(instance: AxiosInstance): AxiosInstance {
   return instance;
 }
 
+/** The backend's own login failures (app/api/auth.py get_current_user). Other
+ *  401s, such as a broker refusing its credentials, must not log the user out. */
+const LOGIN_GONE = /^(Authentication required|Session expired|Invalid session token|Session has been invalidated)/;
+let redirecting = false;
+
+/** Send the user to the login page when the server says their login is gone.
+ *  Until 2026-12-18 nothing did: a tab open past the 24 h token life kept
+ *  showing pages that each failed with "Could not load". */
+function redirectIfLoginExpired(error: unknown): void {
+  if (!axios.isAxiosError(error) || error.response?.status !== 401) return;
+  const url = error.config?.url || '';
+  const detail = (error.response.data as { detail?: unknown } | undefined)?.detail;
+  if (url.includes('/api/auth/') || typeof detail !== 'string' || !LOGIN_GONE.test(detail)) return;
+  if (redirecting) return;
+  const base = '/neuradex';
+  const path = window.location.pathname.startsWith(base) ? window.location.pathname.slice(base.length) || '/' : '/';
+  if (path.startsWith('/login') || path.startsWith('/signup')) return;
+  redirecting = true;
+  useAuthStore.getState().clearAuth();
+  window.location.assign(`${base}/login?next=${encodeURIComponent(path + window.location.search)}`);
+}
+
 class ApiService {
   private api: AxiosInstance;
   /** Same auth and base URL, but NO response transform. The app-wide instance
@@ -49,6 +72,9 @@ class ApiService {
     this.api.interceptors.response.use(response => {
       response.data = convertKeys(response.data);
       return response;
+    }, error => {
+      redirectIfLoginExpired(error);
+      return Promise.reject(error);
     });
 
     this.rawApi = attachAuth(axios.create({

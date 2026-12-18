@@ -124,11 +124,14 @@ export interface LoginRequest {
   password: string;
 }
 
+/** Keys arrive camelCased by the axios interceptor: the backend sends
+ *  expires_at / user_id. Reading the snake_case names stored no expiry, so an
+ *  expired login was never noticed and every page failed quietly with 401. */
 export interface AuthResponse {
   token: string;
   broker: BrokerType;
-  expires_at: string;
-  user_id: number;
+  expiresAt: string;
+  userId: number;
   name: string;
   email: string;
 }
