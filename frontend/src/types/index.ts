@@ -722,12 +722,16 @@ export interface GapResult {
   close: number;
   o2c: number;
   hasFiling: boolean;
+  /** Open of the 09:20 5-minute bar, the first realistic fill, and the return from it to the close. */
+  entry920?: number;
+  o2c920?: number;
 }
 
 export interface GapDay extends Record<GapBucket, GapResult[]> {
   day: string;
   mktO2c: number;
   fidelity: { gapDown: number; gapUp: number; of: number };
+  entry920N?: number;
 }
 
 export interface GapStat {
@@ -758,7 +762,10 @@ export interface GapBoardData {
   board: GapBoardDoc | null;
   lastError: string | null;
   grades: {
-    summary: { nDays: number } & Partial<Record<GapBucket, { portfolioNetAll: GapStat; portfolioNetNoFiling: GapStat }>>;
+    summary: { nDays: number } & Partial<Record<GapBucket, {
+      portfolioNetAll: GapStat; portfolioNetNoFiling: GapStat;
+      portfolioNetAll920?: GapStat; portfolioNetNoFiling920?: GapStat;
+    }>>;
     days: GapDay[];
   };
 }

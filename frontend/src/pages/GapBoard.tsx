@@ -127,7 +127,12 @@ const BoardTable: React.FC<{ bucket: typeof BUCKETS[number]; entries: GapEntry[]
                     <td><Evidence e={e} /></td>
                     <td className="num">
                       {r ? (<><span style={{ color: tone(r.o2c), fontWeight: 600 }}>{signed(r.o2c)}</span>
-                        <div className="nd-gap-dim">close {price(r.close)}</div></>) : <span className="nd-gap-dim">After 18:00</span>}
+                        <div className="nd-gap-dim">close {price(r.close)}</div>
+                        {r.o2c920 !== undefined && r.entry920 !== undefined && (
+                          <div className="nd-gap-dim" title={`Bought at the 09:20 price ${price(r.entry920)}, the first price an order can realistically get`}>
+                            from 09:20 <span style={{ color: tone(r.o2c920), fontWeight: 600 }}>{signed(r.o2c920)}</span>
+                          </div>
+                        )}</>) : <span className="nd-gap-dim">After 18:00</span>}
                     </td>
                   </tr>
                 );
@@ -152,6 +157,10 @@ const TrackRecord: React.FC<{ data: GapBoardData; onPick: (d: string) => void }>
   const { summary, days } = data.grades;
   const avg = (d: GapDay, b: GapBucket, noFiling = false) =>
     mean(d[b].filter(r => !noFiling || !r.hasFiling).map(r => r.o2c));
+  const avg920 = (d: GapDay, b: GapBucket, noFiling = false) => {
+    const xs = d[b].filter(r => (!noFiling || !r.hasFiling) && r.o2c920 !== undefined).map(r => r.o2c920 as number);
+    return xs.length ? mean(xs) : undefined;
+  };
   return (
     <section className="nd-card" style={{ padding: '14px 16px 16px' }}>
       <h2 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: 'var(--nd-text-1)' }}>Track record</h2>
@@ -161,7 +170,10 @@ const TrackRecord: React.FC<{ data: GapBoardData; onPick: (d: string) => void }>
           : summary.nDays < MIN_DAYS
             ? `${summary.nDays} of ${MIN_DAYS} days graded. It is too early to draw a conclusion from these numbers.`
             : `${summary.nDays} days graded.`}
-        {' '}Returns below assume buying at the official 09:15 opening price, selling at the close and paying 0.225% in costs.
+        {' '}Each return is shown two ways: bought at the official 09:15 opening price, and bought at
+        the 09:20 price, the first an order can realistically get. Both sell at the close and pay 0.225% in costs.
+        Judge the list on the 09:20 figures: on 52 earlier days, most of the opened-higher stocks' move came in the
+        first five minutes, before any order could fill.
       </p>
       {summary.nDays > 0 && (
         <>
@@ -170,12 +182,18 @@ const TrackRecord: React.FC<{ data: GapBoardData; onPick: (d: string) => void }>
             <Stat label="Opened lower, no filing" s={summary.gapDown?.portfolioNetNoFiling} />
             <Stat label="Opened higher, all 10" s={summary.gapUp?.portfolioNetAll} />
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 6 }}>
+            <Stat label="Opened lower, all 10, from 09:20" s={summary.gapDown?.portfolioNetAll920} />
+            <Stat label="Opened lower, no filing, from 09:20" s={summary.gapDown?.portfolioNetNoFiling920} />
+            <Stat label="Opened higher, all 10, from 09:20" s={summary.gapUp?.portfolioNetAll920} />
+          </div>
           <div className="nd-table-wrap">
             <table className="nd-table nd-gap-table">
               <thead><tr>
                 <th scope="col" style={{ textAlign: 'left' }}>Day (before costs)</th>
                 <th scope="col" style={{ textAlign: 'right' }}>Opened lower</th>
                 <th scope="col" style={{ textAlign: 'right' }}>Lower, no filing</th>
+                <th scope="col" style={{ textAlign: 'right' }}>Lower, no filing, from 09:20</th>
                 <th scope="col" style={{ textAlign: 'right' }}>Opened higher</th>
                 <th scope="col" style={{ textAlign: 'right' }}>All eligible stocks</th>
                 <th scope="col" style={{ textAlign: 'right' }}>List matched official open</th>
@@ -184,7 +202,7 @@ const TrackRecord: React.FC<{ data: GapBoardData; onPick: (d: string) => void }>
                 {[...days].reverse().map(d => (
                   <tr key={d.day}>
                     <td><button className="nd-gap-daybtn" onClick={() => onPick(d.day)}>{dayLabel(d.day)}</button></td>
-                    {[avg(d, 'gapDown'), avg(d, 'gapDown', true), avg(d, 'gapUp'), d.mktO2c].map((v, i) => (
+                    {[avg(d, 'gapDown'), avg(d, 'gapDown', true), avg920(d, 'gapDown', true), avg(d, 'gapUp'), d.mktO2c].map((v, i) => (
                       <td key={i} className="num" style={{ color: tone(v) }}>{signed(v)}</td>
                     ))}
                     <td className="num">{d.fidelity.gapDown + d.fidelity.gapUp} of {d.fidelity.of * 2}</td>

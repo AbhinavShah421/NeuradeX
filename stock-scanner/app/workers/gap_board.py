@@ -32,6 +32,13 @@ CIRCUIT_GAP_PCT = 19.5
 TOP_N = 10
 MIN_AUCTION_VALUE = 100_000.0      # rupees matched in the pre-open auction
 COST_PCT = 0.225                   # per trade: 0.125 round trip + 0.10 open-fill penalty
+# The first entry an order can realistically get: the open of the 09:20
+# 5-minute bar. The official open is an auction print nobody fills at, and on
+# research_gap_bars (52 days to Dec 17) the gap-up filing split measured at
+# the open (+1.13 pp, t 2.45) was gone by 09:20 (-0.07). Every grade carries
+# both, and the 09:20 one is what a tradeable rule must clear. Same cost,
+# conservatively, though a 09:20 fill pays no auction penalty.
+ENTRY_TIME = "09:20"
 RESULTS_KEYS = ("financial result", "integrated filing", "outcome of board meeting")
 
 
@@ -106,9 +113,14 @@ def label(board: dict, filings: dict[str, list], facts: dict[str, list],
     return board
 
 
-def grade_day(board: dict, bhav: dict[str, dict]) -> dict | None:
+def grade_day(board: dict, bhav: dict[str, dict],
+              entry: dict[str, float] | None = None) -> dict | None:
     """Score one board against the official bhavcopy. None if the bhavcopy
-    is missing. The field (control) is every eligible stock's open-to-close."""
+    is missing. The field (control) is every eligible stock's open-to-close.
+
+    `entry` maps symbols to their ENTRY_TIME price (the 09:20 bar's open);
+    rows with one also get `o2c_920`, the return from 09:20 to the close."""
+    entry = entry or {}
     def o2c(sym):
         b = bhav.get(sym)
         if not b or b.get("open", 0) <= 0:
@@ -133,11 +145,16 @@ def grade_day(board: dict, bhav: dict[str, dict]) -> dict | None:
                          "o2c": round(r, 3), "lift": round(r - mkt, 3),
                          "has_filing": e.get("has_filing", False),
                          "has_results": e.get("has_results", False)})
+            p = entry.get(e["symbol"])
+            if p and p > 0:
+                rows[-1].update(entry_920=round(p, 2),
+                                o2c_920=round((b["close"] / p - 1) * 100, 3))
         graded[bucket] = rows
     off_down, off_up = official_top(board.get("eligible_symbols", []), bhav)
     pre_down = {e["symbol"] for e in board.get("gap_down", [])}
     pre_up = {e["symbol"] for e in board.get("gap_up", [])}
     return {"mkt_o2c": round(mkt, 3), "field_n": len(field), **graded,
+            "entry_920_n": sum("o2c_920" in r for rows in graded.values() for r in rows),
             "fidelity": {"gap_down": len(pre_down & off_down), "gap_up": len(pre_up & off_up),
                          "of": TOP_N}}
 
@@ -157,9 +174,19 @@ def official_top(symbols: list[str], bhav: dict[str, dict], n: int = TOP_N) -> t
             {s for g, s in gaps if g > 0}.intersection(s for g, s in gaps[::-1][:n]))
 
 
-def _portfolio(day: dict, bucket: str, keep) -> float:
-    picks = [r["o2c"] - COST_PCT for r in day.get(bucket, []) if keep(r)]
+def _portfolio(day: dict, bucket: str, keep, key: str = "o2c") -> float:
+    picks = [r[key] - COST_PCT for r in day.get(bucket, []) if keep(r) and key in r]
     return statistics.fmean(picks) if picks else 0.0      # nothing to buy = cash
+
+
+def _paired(rows: list[dict], bucket: str, key: str) -> list[float]:
+    out = []
+    for d in rows:
+        yes = [r[key] for r in d[bucket] if r["has_filing"] and key in r]
+        no = [r[key] for r in d[bucket] if not r["has_filing"] and key in r]
+        if yes and no:
+            out.append(statistics.fmean(yes) - statistics.fmean(no))
+    return out
 
 
 def aggregate(days: list[dict]) -> dict:
@@ -167,17 +194,20 @@ def aggregate(days: list[dict]) -> dict:
     out: dict[str, Any] = {"n_days": len(days)}
     for bucket in ("gap_down", "gap_up"):
         rows = [d for d in days if d.get(bucket)]
-        paired = []
-        for d in rows:
-            yes = [r["o2c"] for r in d[bucket] if r["has_filing"]]
-            no = [r["o2c"] for r in d[bucket] if not r["has_filing"]]
-            if yes and no:
-                paired.append(statistics.fmean(yes) - statistics.fmean(no))
+        paired = _paired(rows, bucket, "o2c")
+        # 09:20 figures only over days whose 09:20 prices were fetched, so a
+        # day Yahoo could not price is left out rather than counted as cash.
+        rows920 = [d for d in rows if any("o2c_920" in r for r in d[bucket])]
         out[bucket] = {
             "portfolio_net_all": cluster_t(_portfolio(d, bucket, lambda r: True) for d in rows),
             "portfolio_net_no_filing": cluster_t(_portfolio(d, bucket, lambda r: not r["has_filing"]) for d in rows),
             "lift_vs_field": cluster_t(statistics.fmean(r["lift"] for r in d[bucket]) for d in rows),
             "filing_minus_no_filing": cluster_t(paired),
             "mean_fidelity": round(statistics.fmean(d["fidelity"][bucket] for d in rows), 2) if rows else None,
+            "portfolio_net_all_920": cluster_t(
+                _portfolio(d, bucket, lambda r: True, "o2c_920") for d in rows920),
+            "portfolio_net_no_filing_920": cluster_t(
+                _portfolio(d, bucket, lambda r: not r["has_filing"], "o2c_920") for d in rows920),
+            "filing_minus_no_filing_920": cluster_t(_paired(rows920, bucket, "o2c_920")),
         }
     return out

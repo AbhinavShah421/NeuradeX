@@ -2,7 +2,8 @@
 
 09:09 IST  preliminary board from the pre-open auction (order entry closes 09:08)
 09:15 IST  final board, labels refreshed to the open
-18:30+     grade every ungraded board of the last 10 days against the bhavcopy
+18:30+     grade every ungraded board of the last 10 days against the bhavcopy,
+           with each stock's 09:20 price from Yahoo's 5-minute bars
 
 Bhavcopies are read from, and written to, the backend's Redis cache
 (research:bhavcopy:v2:{day}) so the two services never download a day twice.
@@ -21,7 +22,7 @@ from datetime import date, datetime, time as dtime, timedelta
 
 import httpx
 
-from .scanner import IST, _get_redis
+from .scanner import IST, _UA, _YAHOO, _get_redis
 from .workers import gap_board as gb
 
 logger = logging.getLogger("stock-scanner.gap_board")
@@ -91,6 +92,49 @@ async def bhavcopy(day: date) -> dict | None:
         # older misses (holidays) are remembered.
         await rc.set(_BHAV_KEY.format(d=day), "{}", ex=_BHAV_MISS_TTL)
     return data
+
+
+def bar_open_at(chart: dict, day: date, hhmm: str) -> float | None:
+    """Open of the 5-minute bar starting at `hhmm` IST on `day`, from a Yahoo
+    chart response. None when that bar is missing or unpriced."""
+    try:
+        res = chart["chart"]["result"][0]
+        opens = res["indicators"]["quote"][0]["open"]
+        stamps = res["timestamp"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    h, m = (int(x) for x in hhmm.split(":"))
+    want = int(datetime.combine(day, dtime(h, m), IST).timestamp())
+    for t, o in zip(stamps, opens):
+        if t == want:
+            return float(o) if o and o > 0 else None
+    return None
+
+
+async def entry_prices(day: date, symbols: list[str], hhmm: str = gb.ENTRY_TIME) -> dict[str, float]:
+    """{symbol: open of its `hhmm` 5-minute bar}. Yahoo keeps 5-minute bars for
+    about 60 days, which covers the 10-day grading window. A symbol Yahoo cannot
+    price is left out; the grade then simply lacks its 09:20 figure."""
+    p1 = int(datetime.combine(day, dtime(9, 15), IST).timestamp())
+    p2 = int(datetime.combine(day, dtime(15, 35), IST).timestamp())
+    sem = asyncio.Semaphore(4)
+    out: dict[str, float] = {}
+
+    async def one(c: httpx.AsyncClient, sym: str) -> None:
+        async with sem:
+            try:
+                r = await c.get(_YAHOO + f"{sym}.NS", headers=_UA, params={
+                    "period1": p1, "period2": p2, "interval": "5m", "includePrePost": "false"})
+                if r.status_code == 200:
+                    p = bar_open_at(r.json(), day, hhmm)
+                    if p:
+                        out[sym] = p
+            except (httpx.HTTPError, ValueError) as e:
+                logger.info("09:20 price for %s on %s unavailable: %s", sym, day, e)
+
+    async with httpx.AsyncClient(timeout=12, follow_redirects=True) as c:
+        await asyncio.gather(*(one(c, s) for s in symbols))
+    return out
 
 
 async def _previous_sessions(day: date, k: int = 5) -> list[tuple[date, dict]]:
@@ -202,7 +246,12 @@ async def grade_pending(days_back: int = 10) -> dict:
     for i in range(days_back + 1):
         d = today - timedelta(days=i)
         if await rc.hexists(_GRADED_KEY, str(d)):
-            continue
+            # Graded before 09:20 prices existed, or Yahoo failed that evening:
+            # grade again to add them. Everything else in a grade is unchanged
+            # by a regrade (same board, same bhavcopy).
+            old = json.loads(await rc.hget(_GRADED_KEY, str(d)) or "{}")
+            if old.get("entry_920_n"):
+                continue
         raw = await rc.get(_BOARD_KEY.format(d=d))
         if not raw:
             continue
@@ -217,7 +266,8 @@ async def grade_pending(days_back: int = 10) -> dict:
             if not await relabel(board):
                 _state["last_error"] = f"{d}: not graded, filing labels unavailable"
                 continue
-        g = gb.grade_day(board, bhav)
+        syms = [e["symbol"] for b in ("gap_down", "gap_up") for e in board.get(b, [])]
+        g = gb.grade_day(board, bhav, await entry_prices(d, syms))
         if g is None:
             continue
         g["day"] = str(d)
