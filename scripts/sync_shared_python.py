@@ -22,11 +22,7 @@ SHARED_DIR = REPO_ROOT / "shared" / "python"
 # app/<module_name> should mirror shared/python/<module_name>
 TARGETS = {
     "elk_logger.py": [
-        "technical-agent",
-        "pattern-agent",
         "sentiment-agent",
-        "macro-agent",
-        "rl-agent",
         "ensemble-engine",
         "feedback-service",
         "market-data-service",
@@ -36,19 +32,11 @@ TARGETS = {
         "autopilot-service",
     ],
     "agent_bootstrap.py": [
-        "technical-agent",
-        "pattern-agent",
         "sentiment-agent",
-        "macro-agent",
-        "rl-agent",
         "ensemble-engine",
     ],
     "cors.py": [
-        "technical-agent",
-        "pattern-agent",
         "sentiment-agent",
-        "macro-agent",
-        "rl-agent",
         "ensemble-engine",
         "feedback-service",
         "market-data-service",
