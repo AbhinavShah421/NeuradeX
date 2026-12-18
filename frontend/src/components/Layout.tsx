@@ -8,19 +8,18 @@ import { useAppStore } from '../stores/appStore';
 import { useAuthStore } from '../stores/authStore';
 import { useScanStore } from '../stores/scanStore';
 import socketService from '../services/socket';
+import apiService from '../services/api';
+import type { IndexQuote } from '../types';
 
 interface LayoutProps {
   children: React.ReactNode;
 }
 
-const INDICES = [
-  { name: 'NIFTY',      value: '23,643', change: -46.10,  pct: '-0.19' },
-  { name: 'SENSEX',     value: '75,237', change: -160.73, pct: '-0.21' },
-  { name: 'BANKNIFTY',  value: '53,710', change: -418.60, pct: '-0.77' },
-  { name: 'MIDCPNIFTY', value: '14,168', change: -96.65,  pct: '-0.68' },
-  { name: 'FINNIFTY',   value: '25,343', change: +18.40,  pct: '+0.07' },
-  { name: 'INDIAVIX',   value: '13.82',  change: -0.35,   pct: '-2.47' },
-];
+// Header ticker: real index quotes from /api/indices, refreshed every 30 s.
+// It used to be six hard-coded numbers (NIFTY 23,643 on a day it traded at 25,669).
+const INDEX_POLL_MS = 30000;
+const fmtIndex = (n: number) =>
+  n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // Main nav items (left of AI Engine)
 const NAV_LEFT = [
@@ -43,6 +42,7 @@ const AI_ENGINE_ITEMS = [
   { to: '/ai-engine/backtest',      label: 'Backtesting',     icon: 'history_edu' },
   { to: '/ai-engine/recordings',    label: 'Recordings',      icon: 'radio_button_checked' },
   { to: '/ai-engine/paper-trading', label: 'Paper Trading',   icon: 'receipt_long' },
+  { to: '/ai-engine/paper-scorecard', label: 'Paper Scorecard', icon: 'scoreboard' },
   { to: '/ai-engine/memory',        label: 'Agents & Memory', icon: 'memory' },
   { to: '/ai-engine/live-trading',  label: 'Live Trading',    icon: 'bolt' },
 ];
@@ -65,6 +65,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const { broker, profile, clearAuth } = useAuthStore();
   const [, setIsConnected] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [indexQuotes, setIndexQuotes] = useState<IndexQuote[] | null>(null);
   const [aiDropdownOpen, setAiDropdownOpen]     = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen]     = useState(false);
   const userDropdownRef = useRef<HTMLDivElement>(null);
@@ -88,6 +89,29 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     const t = setInterval(fetchScanStatus, scanning ? 5000 : 15000);
     return () => clearInterval(t);
   }, [scanning, fetchScanStatus]);
+
+  // Index ticker. Skips polls while the tab is hidden; a failed poll keeps the
+  // last good quotes rather than blanking the bar.
+  useEffect(() => {
+    let ctrl: AbortController | null = null;
+    const load = async () => {
+      if (document.hidden) return;
+      ctrl?.abort();
+      ctrl = new AbortController();
+      try {
+        const res = await apiService.indices(ctrl.signal);
+        if (res?.data?.indices) setIndexQuotes(res.data.indices);
+      } catch { /* keep what we have */ }
+    };
+    load();
+    const t = setInterval(load, INDEX_POLL_MS);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', load);
+      ctrl?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -410,18 +434,29 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               {/* Two identical groups so the marquee loops seamlessly (-50%) */}
               {[0, 1].map(copy => (
                 <div className="nd-ticker-group" key={copy} aria-hidden={copy === 1}>
-                  {INDICES.map(idx => {
-                    const up = idx.change >= 0;
+                  {indexQuotes === null && (
+                    <div className="nd-ticker-item"><span className="nd-ticker-val">Loading index prices…</span></div>
+                  )}
+                  {indexQuotes !== null && indexQuotes.length === 0 && (
+                    <div className="nd-ticker-item"><span className="nd-ticker-val">Index prices unavailable</span></div>
+                  )}
+                  {(indexQuotes ?? []).map(idx => {
+                    const up = (idx.change ?? 0) >= 0;
+                    const when = idx.at ? new Date(idx.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
                     return (
-                      <div key={idx.name} className="nd-ticker-item">
+                      <div key={idx.name} className="nd-ticker-item"
+                           title={idx.delayed ? `Delayed about 15 minutes${when ? `, as of ${when}` : ''} (Yahoo)` : 'NSE'}>
                         <span className="nd-ticker-name">{idx.name}</span>
-                        <span className="nd-ticker-val">{idx.value}</span>
-                        <span className={up ? 'nd-ticker-up' : 'nd-ticker-dn'} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                          <span className="material-icons" style={{ fontSize: 15, lineHeight: 1 }}>
-                            {up ? 'trending_up' : 'trending_down'}
+                        <span className="nd-ticker-val">{fmtIndex(idx.last)}</span>
+                        {idx.change !== null && idx.pct !== null && (
+                          <span className={up ? 'nd-ticker-up' : 'nd-ticker-dn'} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                            <span className="material-icons" style={{ fontSize: 15, lineHeight: 1 }}>
+                              {up ? 'trending_up' : 'trending_down'}
+                            </span>
+                            {up ? '+' : ''}{idx.change.toFixed(2)} ({up ? '+' : ''}{idx.pct.toFixed(2)}%)
                           </span>
-                          {up ? '+' : ''}{idx.change.toFixed(2)} ({idx.pct}%)
-                        </span>
+                        )}
+                        {idx.delayed && <span className="nd-ticker-val" style={{ fontSize: 11 }}>15m</span>}
                       </div>
                     );
                   })}

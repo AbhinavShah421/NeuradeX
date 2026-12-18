@@ -28,7 +28,11 @@ const Login: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/';
+  // `next` comes from the API layer's expired-login redirect (a full page load,
+  // so router state is gone). Only same-app paths: never an outside URL.
+  const next = new URLSearchParams(location.search).get('next');
+  const from = (location.state as { from?: { pathname: string } })?.from?.pathname
+    || (next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,7 +45,7 @@ const Login: React.FC = () => {
     try {
       const res = await apiService.login({ identifier: identifier.trim(), password });
       if (res.status === 'success' && res.data) {
-        setAuth(res.data.token, res.data.broker, res.data.expires_at, res.data.user_id, res.data.email);
+        setAuth(res.data.token, res.data.broker, res.data.expiresAt, res.data.userId, res.data.email);
         apiService.getProfile().then(p => {
           if (p.status === 'success' && p.data) setProfile(p.data);
         }).catch(() => {});

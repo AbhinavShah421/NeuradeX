@@ -58,6 +58,7 @@ const CommandPalette: React.FC = () => {
     { id: 'gaps',   label: 'Gap Board',          icon: 'swap_vert',        run: () => go('/ai-engine/gap-board'),    keywords: 'scanner opening gap filings shadow validate' },
     { id: 'bt',     label: 'Backtesting',        icon: 'history_edu',      run: () => go('/ai-engine/backtest'),     keywords: 'simulate historical' },
     { id: 'paper',  label: 'Paper Trading',      icon: 'receipt_long',     run: () => go('/ai-engine/paper-trading'),keywords: 'practice' },
+    { id: 'score',  label: 'Paper Scorecard',    icon: 'scoreboard',       run: () => go('/ai-engine/paper-scorecard'), keywords: 'paper results win rate track record improving days verdict' },
     { id: 'live2',  label: 'Live Trading',       icon: 'bolt',             run: () => go('/ai-engine/live-trading'), keywords: 'real groww mis' },
     { id: 'orders', label: 'Orders',             icon: 'list_alt',         run: () => go('/orders'),                 keywords: 'trades executions' },
     { id: 'pf',     label: 'Portfolio',          icon: 'account_balance_wallet', run: () => go('/portfolio'),        keywords: 'holdings risk' },

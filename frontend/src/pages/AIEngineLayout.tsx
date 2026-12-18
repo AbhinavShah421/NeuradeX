@@ -46,6 +46,13 @@ const SUB_NAV = [
     description: 'Practice with real prices, no real money',
   },
   {
+    to: '/ai-engine/paper-scorecard',
+    exact: false,
+    label: 'Paper Scorecard',
+    icon: 'scoreboard',
+    description: 'Paper results day by day, judged across days',
+  },
+  {
     to: '/ai-engine/memory',
     exact: false,
     label: 'Agents & Memory',

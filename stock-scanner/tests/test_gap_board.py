@@ -109,6 +109,9 @@ class _FakeRedis:
     async def hexists(self, k, f):
         return f in self.h
 
+    async def hget(self, k, f):
+        return self.h.get(f)
+
     async def hset(self, k, f, v):
         self.h[f] = v
 
@@ -136,8 +139,12 @@ def _io(monkeypatch, labels):
     async def bhav(d):
         return _bhav()
 
+    async def no_prices(d, syms, hhmm=None):
+        return {}
+
     monkeypatch.setattr(gio, "_get_redis", redis)
     monkeypatch.setattr(gio, "_labels", fake_labels)
+    monkeypatch.setattr(gio, "entry_prices", no_prices)
     monkeypatch.setattr(gio, "bhavcopy", bhav)
     return gio, rc, str(day)
 
@@ -157,3 +164,61 @@ def test_grading_fetches_missing_labels_first(monkeypatch):
     g = json.loads(rc.h[day])
     assert next(r for r in g["gap_down"] if r["symbol"] == "A")["has_filing"] is True
     assert json.loads(rc.kv[gio._LATEST_KEY])["labelled"] is True
+
+
+# ── 09:20 entry (2026-12-18) ─────────────────────────────────────────────────
+# The official open is an auction print; the first realistic fill is the 09:20
+# bar. Grades carry both, and the 09:20 one is what a tradeable rule must clear.
+
+def test_grade_adds_the_0920_return_where_a_price_exists():
+    b = gb.build_board([_pre("A", 90, 100), _pre("B", 95, 100), _pre("C", 108, 100)], VOL)
+    b["eligible_symbols"] += [f"F{i}" for i in range(60)]
+    gb.label(b, {}, {})
+    g = gb.grade_day(b, _bhav(), {"A": 91.8})
+    a = next(r for r in g["gap_down"] if r["symbol"] == "A")
+    assert a["entry_920"] == 91.8 and a["o2c_920"] == 1.111     # 92.82 / 91.8 - 1
+    assert a["o2c"] == 2.0, "the official-open return is unchanged"
+    assert all("o2c_920" not in r for r in g["gap_down"] if r["symbol"] != "A")
+    assert g["entry_920_n"] == 1
+
+
+def test_aggregate_0920_counts_only_days_with_0920_prices():
+    priced = {"gap_down": [{"o2c": 2.0, "o2c_920": 1.0, "lift": 1, "has_filing": False},
+                           {"o2c": 0.0, "o2c_920": -1.0, "lift": 0, "has_filing": True}],
+              "gap_up": [], "fidelity": {"gap_down": 10, "gap_up": 10}}
+    unpriced = {"gap_down": [{"o2c": 5.0, "lift": 4, "has_filing": False}],
+                "gap_up": [], "fidelity": {"gap_down": 10, "gap_up": 10}}
+    gd = gb.aggregate([priced, unpriced])["gap_down"]
+    assert gd["portfolio_net_all"]["n_days"] == 2
+    assert gd["portfolio_net_all_920"]["n_days"] == 1
+    assert gd["portfolio_net_no_filing_920"]["mean_lift"] == round(1.0 - gb.COST_PCT, 4)
+    assert gd["filing_minus_no_filing_920"]["mean_lift"] == -2.0
+
+
+def test_bar_open_at_picks_the_0920_bar_in_ist():
+    from datetime import date, datetime, time
+    from app import gap_board_io as gio
+    d = date(2026, 12, 17)
+    t915 = int(datetime.combine(d, time(9, 15), gio.IST).timestamp())
+    chart = {"chart": {"result": [{"timestamp": [t915, t915 + 300, t915 + 600],
+             "indicators": {"quote": [{"open": [185.77, 187.28, 188.23]}]}}]}}
+    assert gio.bar_open_at(chart, d, "09:20") == 187.28
+    assert gio.bar_open_at(chart, d, "09:35") is None
+    assert gio.bar_open_at({"chart": {"result": []}}, d, "09:20") is None
+
+
+def test_a_day_graded_without_0920_prices_is_regraded_with_them(monkeypatch):
+    import asyncio
+    import json
+    gio, rc, day = _io(monkeypatch, ({}, {}, {}, True))
+    rc.h[day] = json.dumps({"day": day, "gap_down": [], "gap_up": []})   # an old-style grade
+
+    async def prices(d, syms, hhmm=None):
+        assert set(syms) == {"A", "B"}
+        return {"A": 92.0}
+
+    monkeypatch.setattr(gio, "entry_prices", prices)
+    assert asyncio.run(gio.grade_pending(2)) == {"graded": [day]}
+    g = json.loads(rc.h[day])
+    assert g["entry_920_n"] == 1
+    assert asyncio.run(gio.grade_pending(2)) == {"graded": []}, "a priced grade is not redone"

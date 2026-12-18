@@ -124,11 +124,14 @@ export interface LoginRequest {
   password: string;
 }
 
+/** Keys arrive camelCased by the axios interceptor: the backend sends
+ *  expires_at / user_id. Reading the snake_case names stored no expiry, so an
+ *  expired login was never noticed and every page failed quietly with 401. */
 export interface AuthResponse {
   token: string;
   broker: BrokerType;
-  expires_at: string;
-  user_id: number;
+  expiresAt: string;
+  userId: number;
   name: string;
   email: string;
 }
@@ -722,12 +725,16 @@ export interface GapResult {
   close: number;
   o2c: number;
   hasFiling: boolean;
+  /** Open of the 09:20 5-minute bar, the first realistic fill, and the return from it to the close. */
+  entry920?: number;
+  o2c920?: number;
 }
 
 export interface GapDay extends Record<GapBucket, GapResult[]> {
   day: string;
   mktO2c: number;
   fidelity: { gapDown: number; gapUp: number; of: number };
+  entry920N?: number;
 }
 
 export interface GapStat {
@@ -738,11 +745,93 @@ export interface GapStat {
   verdict: string;
 }
 
+/** One header-ticker index quote. `delayed` marks SENSEX from Yahoo (~15 min). */
+export interface IndexQuote {
+  name: string;
+  last: number;
+  change: number | null;
+  pct: number | null;
+  source: 'nse' | 'yahoo';
+  delayed: boolean;
+  at?: string;
+}
+
+export interface IndexQuotes {
+  indices: IndexQuote[];
+  asOf: string;
+}
+
+/** Paper-trading scorecard. Keys are camelCased by the axios interceptor. */
+export interface DayStat {
+  nDays: number;
+  mean: number | null;
+  t: number | null;
+  pctDaysPositive: number | null;
+  verdict: string;
+}
+
+export interface PaperBook {
+  n: number;
+  open: number;
+  wins: number;
+  pnlAbs: number;
+  avgPct: number | null;
+  avgPriceRet: number | null;
+}
+
+export interface PaperTrade {
+  book: 'session' | 'executor';
+  symbol: string;
+  opened: string;
+  closed: string | null;
+  pnlPct: number | null;
+  pnlAbs: number | null;
+  entryPrice: number | null;
+  exitPrice: number | null;
+  exitReason: string | null;
+}
+
+export interface PaperDay {
+  day: string;
+  final: boolean;
+  niftyO2c: number | null;
+  session: PaperBook;
+  executor: PaperBook;
+  exitGap: number | null;
+  exitPairs: number;
+  trades: PaperTrade[];
+}
+
+export interface PaperScorecard {
+  asOf: string;
+  since: string;
+  niftyAvailable: boolean;
+  summary: {
+    nDays: number;
+    trades: number;
+    wins: number;
+    pnlAbs: number;
+    daysPositive: number;
+    perTradeNet: DayStat;
+    rupeesPerDay: DayStat;
+    sessionMinusExecutorExits: DayStat;
+    exitPairs: number;
+    byExitReason: { reason: string; n: number; wins: number; avgPct: number; pnlAbs: number }[];
+    skippedNonTradingDays: string[];
+    minDays: number;
+    tEstablished: number;
+  };
+  days: PaperDay[];
+}
+
 export interface GapBoardData {
   board: GapBoardDoc | null;
   lastError: string | null;
   grades: {
-    summary: { nDays: number } & Partial<Record<GapBucket, { portfolioNetAll: GapStat; portfolioNetNoFiling: GapStat }>>;
+    summary: { nDays: number } & Partial<Record<GapBucket, {
+      portfolioNetAll: GapStat; portfolioNetNoFiling: GapStat;
+      portfolioNetAll920?: GapStat; portfolioNetNoFiling920?: GapStat;
+    }>>;
     days: GapDay[];
   };
 }
