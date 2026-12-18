@@ -155,3 +155,67 @@ def test_a_heartbeat_failure_never_breaks_the_session(monkeypatch, captured):
     assert run(ss._publish_entry_to_executor(
         {"mode": "paper"}, "RELIANCE", _decision(),
         {"close": 10.0, "time": "09:45"}, {"atr": 1.0})) is True
+
+
+# ── Exits go down the same chain (2026-12-18) ──────────────────────────────
+# Only entries were mirrored, so the executor closed on risk-engine's own tight
+# stop/target, minutes before the session: all 11 paper trades both books had
+# closed from Dec 16 to 18 closed at different times (STUDDS: session +891,
+# executor -10), and the weight learner scored the executor's exits.
+
+def _held(conf=0.61):
+    return {"mode": "paper", "position": {"status": "LONG", "entry_price": 100.0,
+                                          "quantity": 5, "entry_conf": conf}}
+
+
+def test_a_paper_exit_is_published_as_a_sell_at_the_sessions_price(captured):
+    ok = run(ss._publish_exit_to_executor(_held(), "RELIANCE",
+                                          {"close": 1410.0, "time": "10:02"},
+                                          {"atr": 3.2}, "trailing_stop"))
+
+    assert ok is True
+    assert len(captured) == 1
+    p = captured[0]
+    assert p["finalAction"] == "SELL" and p["symbol"] == "RELIANCE"
+    assert p["currentPrice"] == 1410.0
+    assert p["source"] == "backend-ensemble", "risk-engine must see it as session-gated"
+
+
+@pytest.mark.parametrize("mode", ["replay", "backtest", "", None])
+def test_only_paper_exits_publish(captured, mode):
+    s = _held()
+    s["mode"] = mode
+    run(ss._publish_exit_to_executor(s, "RELIANCE", {"close": 1.0}, {}, "x"))
+    assert captured == []
+
+
+def test_an_exit_publish_failure_never_breaks_the_session(monkeypatch):
+    async def boom(*a, **k):
+        raise RuntimeError("rabbit down")
+
+    monkeypatch.setattr(dp, "publish_decision", boom)
+    assert run(ss._publish_exit_to_executor(_held(), "RELIANCE", {"close": 1.0}, {},
+                                            "x")) is False
+
+
+def test_an_exit_is_recorded_under_its_own_heartbeat(monkeypatch, captured):
+    beats = []
+
+    async def fake_set(key, value, expire=None):
+        beats.append((key, json.loads(value)))
+
+    monkeypatch.setattr("app.utils.redis_client.cache_set", fake_set)
+    run(ss._publish_exit_to_executor(_held(), "RELIANCE",
+                                     {"close": 10.0, "time": "10:02"}, {}, "x"))
+
+    assert [k for k, _ in beats] == [ss._EXIT_HOOK_KEY]
+    assert beats[0][1]["published"] is True and beats[0][1]["candle_time"] == "10:02"
+
+
+def test_step_publishes_the_exit_from_the_block_that_closes_the_position():
+    src = inspect.getsource(ss._step)
+    assert src.count("_publish_exit_to_executor(") == 1, "exactly one exit publish point"
+    exit_block = src.index('elif action == "SELL" and pos["status"] == "LONG":')
+    call = src.index("_publish_exit_to_executor(")
+    reset = src.index('s["position"] = {"status": "NONE"', exit_block)
+    assert exit_block < call < reset, "publish after the exit is decided, before the position resets"

@@ -722,10 +722,11 @@ def _timing_block_reason(ind: dict, candle: dict) -> str:
 
 
 _ENTRY_HOOK_KEY = "ai_engine:gated_entry_hook"
+_EXIT_HOOK_KEY = "ai_engine:gated_exit_hook"
 
 
 async def _record_entry_hook(symbol: str, mode: str, published: bool, why: str,
-                             candle: dict) -> None:
+                             candle: dict, key: str = _ENTRY_HOOK_KEY) -> None:
     """Leave proof that the entry hook ran, whatever it decided.
 
     Without this, the only evidence is a log line that a PAPER entry produces —
@@ -737,7 +738,7 @@ async def _record_entry_hook(symbol: str, mode: str, published: bool, why: str,
         import json as _json
         from datetime import datetime as _dt, timedelta as _td, timezone as _tz
         from app.utils.redis_client import cache_set
-        await cache_set(_ENTRY_HOOK_KEY, _json.dumps({
+        await cache_set(key, _json.dumps({
             "at": _dt.now(_tz(_td(hours=5, minutes=30))).isoformat(timespec="seconds"),
             "symbol": symbol, "mode": mode, "published": bool(published),
             "why": why, "candle_time": candle.get("time"),
@@ -810,6 +811,61 @@ async def _publish_entry_to_executor(s: dict, symbol: str, decision, candle: dic
     except Exception:
         logger.warning("gated entry publish failed for %s", symbol, exc_info=True)
         await _record_entry_hook(symbol, mode, False, "publish raised", candle)
+        return False
+
+
+async def _publish_exit_to_executor(s: dict, symbol: str, candle: dict, ind: dict,
+                                    trigger: str) -> bool:
+    """Send a paper session's ACTUAL exit to the executor chain.
+
+    Entries were mirrored since 2026-09-15 but exits never were, so the executor
+    closed on risk-engine's own stop and target (2x and 3x the 1-minute ATR),
+    usually minutes before the session. All 11 paper trades both books had closed
+    from 2026-12-16 to 12-18 closed at different times, some with opposite signs
+    (STUDDS: session +Rs 891, executor -Rs 10). The agent-weights loop learns
+    from the executor's closes, so it was scored on exits the strategy never made.
+
+    Now risk-engine sends session entries with no stop or target, and this SELL
+    closes the executor's leg at the session's exit price. An exit the executor
+    no longer holds (its 14:45 square-off got there first) is ignored there.
+
+    Same shape and guarantees as _publish_entry_to_executor: paper only, a
+    heartbeat in Redis on every call, and never raises into the session.
+    """
+    mode = (s.get("mode") or "").lower()
+    if mode != "paper":
+        await _record_entry_hook(symbol, mode, False, f"not paper ({mode or 'unset'})",
+                                 candle, key=_EXIT_HOOK_KEY)
+        return False
+    try:
+        from types import SimpleNamespace
+        from app.utils.decision_publisher import publish_decision
+        pos = s.get("position") or {}
+        exit_msg = SimpleNamespace(
+            action="SELL",
+            confidence=float(pos.get("entry_conf") or 0.0),
+            agent_agreement=0.0,
+            agents=[],
+        )
+        sent = await publish_decision(exit_msg, symbol, {
+            "price": candle.get("close", 0.0),
+            "atr": (ind or {}).get("atr", 0.0),
+        })
+        if sent:
+            logger.info(
+                "Published paper exit to the executor chain: %s @ %s (%s)",
+                symbol, candle.get("close"), trigger,
+                extra={"log_type": "ai_engine", "event": "gated_exit_published",
+                       "symbol": symbol, "price": candle.get("close"), "trigger": trigger},
+            )
+        await _record_entry_hook(symbol, mode, bool(sent), "" if sent else
+                                 "publisher disabled or broker unreachable", candle,
+                                 key=_EXIT_HOOK_KEY)
+        return bool(sent)
+    except Exception:
+        logger.warning("paper exit publish failed for %s", symbol, exc_info=True)
+        await _record_entry_hook(symbol, mode, False, "publish raised", candle,
+                                 key=_EXIT_HOOK_KEY)
         return False
 
 
@@ -1628,6 +1684,10 @@ async def _step(s: dict, window: list[dict], force_close: bool) -> None:
                                    pnl_pct=pnl_pct, entry=round(entry, 2), exit=round(exit_fill, 2),
                                    held=pos.get("entry_time"), at=candle.get("time"))
         trade_executed = {"action": "SELL", "price": exit_fill, "quantity": qty, "pnl": round(pnl, 2), "time": candle["time"]}
+        # Mirror THIS exit to the executor chain, so its leg closes when and where
+        # the session's did. Every mode, as with the entry: the helper's guard
+        # stops replay/backtest publishing and still records that it ran.
+        await _publish_exit_to_executor(s, symbol, candle, ind, exit_trigger or "unknown")
         s["trades"].append({
             "time": candle["time"], "timestamp": candle.get("timestamp", 0),
             "action": "SELL", "price": exit_fill, "quantity": qty,

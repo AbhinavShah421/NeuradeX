@@ -82,7 +82,38 @@ class RiskValidatorServiceTest {
 
         assertThat(result).isPresent();
         assertThat(result.get().getPositionSize()).isCloseTo(50.0, within(1e-9));
-        assertThat(result.get().getStopLoss()).isCloseTo(96.0, within(1e-9));
+    }
+
+    @Test
+    void sessionGatedEntryCarriesNoStopOrTargetSoTheSessionOwnsTheExit() {
+        // The session publishes its own SELL. Levels here would let the executor
+        // exit on its own, earlier, and the two books would disagree.
+        EnsembleDecision d = decision("BUY", 0.90, 100, 2, 100000);
+        d.setSource("backend-ensemble");
+
+        RiskValidated v = service.validate(d).orElseThrow();
+
+        assertThat(v.getStopLoss()).isZero();
+        assertThat(v.getTakeProfit()).isZero();
+    }
+
+    @Test
+    void sessionGatedExitPassesWhateverItsConfidence() {
+        EnsembleDecision d = decision("SELL", 0.10, 100, 2, 100000);
+        d.setSource("backend-ensemble");
+
+        RiskValidated v = service.validate(d).orElseThrow();
+
+        assertThat(v.getAction()).isEqualTo("SELL");
+        assertThat(v.getPositionSize()).isPositive();
+    }
+
+    @Test
+    void otherSourcesStillGetStopAndTarget() {
+        RiskValidated v = service.validate(decision("BUY", 0.90, 100, 2, 100000)).orElseThrow();
+
+        assertThat(v.getStopLoss()).isCloseTo(96.0, within(1e-9));
+        assertThat(v.getTakeProfit()).isCloseTo(106.0, within(1e-9));
     }
 
     @Test
