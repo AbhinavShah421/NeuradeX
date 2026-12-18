@@ -133,6 +133,7 @@ _NODES: list[dict] = [
     {"id": "sentiment",  "label": "Sentiment Agent", "layer": "agents",    "container": "stock-prediction-sentiment-agent", "probe": "http", "url": "http://sentiment-agent:8003/health"},
     {"id": "scanner",    "label": "Stock Scanner",   "layer": "agents",    "container": "stock-prediction-stock-scanner",   "probe": "http", "url": "http://stock-scanner:8014/health"},
     {"id": "sentsvc",    "label": "Sentiment Svc",   "layer": "agents",    "container": "stock-prediction-sentiment",       "probe": "http", "url": "http://sentiment-service:8016/health"},
+    {"id": "news",       "label": "News Intel",      "layer": "agents",    "container": "stock-prediction-news-service",    "probe": "http", "url": "http://news-service:8017/health"},
 
     {"id": "ensemble",   "label": "Ensemble Engine", "layer": "decision",  "container": "stock-prediction-ensemble-engine", "probe": "http", "url": "http://ensemble-engine:8007/health"},
     {"id": "autopilot",  "label": "Autopilot",       "layer": "decision",  "container": "stock-prediction-autopilot",       "probe": "http", "url": "http://autopilot-service:8015/health"},
@@ -235,6 +236,9 @@ _EDGES: list[dict] = [
     {"from": "nginx",     "to": "adminer",   "kind": "http"},
     {"from": "adminer",   "to": "postgres",  "kind": "sql"},
     {"from": "sentsvc",   "to": "postgres",  "kind": "sql"},
+    {"from": "news",      "to": "postgres",  "kind": "sql"},
+    {"from": "news",      "to": "redis",     "kind": "cache"},
+    {"from": "backend",   "to": "news",      "kind": "http"},
 ] + [
     # The session runner invokes each in-process agent every bar, then the
     # backend ensemble combines their votes. Drawn as invocation only — a

@@ -652,3 +652,97 @@ export interface OptimizationResult {
   efficientFrontier: EfficientFrontierPoint[];
   rebalancingActions: RebalancingAction[];
 }
+
+// ── Market news ──────────────────────────────────────────────────────────────
+export type NewsView = 'important' | 'news' | 'filings' | 'deals' | 'everything';
+export type NewsDirection = 'positive' | 'negative' | 'neutral' | 'mixed';
+
+export interface NewsItem {
+  id: number;
+  title: string;
+  source: string;
+  sources: string[];
+  url: string | null;
+  attachmentUrl: string | null;
+  nseText: string | null;
+  publishedAt: string | null;
+  firstSeenAt: string;
+  at: string;
+  status: 'pending' | 'done' | 'irrelevant' | 'failed';
+  eventType: string | null;
+  factSummary: string | null;
+  confidence: 'low' | 'medium' | 'high' | null;
+  method: string | null;
+  companies: { symbol: string; direction: NewsDirection | null; materiality: number | null; role: string | null }[];
+}
+
+export interface NewsFeed {
+  now: string;
+  view: NewsView;
+  items: NewsItem[];
+  counts: Record<NewsView | 'waiting', number>;
+  reader: string | null;
+  nseCheckedAt: string | null;
+  rssCheckedAt: string | null;
+  nseIntervalS: number;
+}
+
+// ── Opening gap board (scanner, shadow) ──────────────────────────────────────
+// `mkt_o2c` arrives as `mktO2c`; `o2c` has no underscore, so it is unchanged.
+export type GapBucket = 'gapDown' | 'gapUp';
+
+export interface GapEntry {
+  symbol: string;
+  gapPct: number;
+  iep: number;
+  prevClose: number;
+  avgVolume: number;
+  hasFiling: boolean;
+  hasResults: boolean;
+  unread?: number;
+  filings: { category: string | null; at: string | null; url?: string | null;
+             summary?: string | null; direction?: string | null; materiality?: number | null }[];
+  news: { eventType: string | null; direction: string | null; materiality: number | null; summary: string | null;
+          knownAt?: string | null; source?: string | null; method?: string | null; title?: string | null; url?: string | null }[];
+}
+
+export interface GapBoardDoc extends Record<GapBucket, GapEntry[]> {
+  day: string;
+  eligible: number;
+  preopenAt: string;
+  prevSession: string;
+  labelsTo: string;
+  labelled?: boolean;
+  unread?: number;
+}
+
+export interface GapResult {
+  symbol: string;
+  open: number;
+  close: number;
+  o2c: number;
+  hasFiling: boolean;
+}
+
+export interface GapDay extends Record<GapBucket, GapResult[]> {
+  day: string;
+  mktO2c: number;
+  fidelity: { gapDown: number; gapUp: number; of: number };
+}
+
+export interface GapStat {
+  nDays: number;
+  meanLift: number | null;
+  t: number | null;
+  pctDaysPositive: number | null;
+  verdict: string;
+}
+
+export interface GapBoardData {
+  board: GapBoardDoc | null;
+  lastError: string | null;
+  grades: {
+    summary: { nDays: number } & Partial<Record<GapBucket, { portfolioNetAll: GapStat; portfolioNetNoFiling: GapStat }>>;
+    days: GapDay[];
+  };
+}

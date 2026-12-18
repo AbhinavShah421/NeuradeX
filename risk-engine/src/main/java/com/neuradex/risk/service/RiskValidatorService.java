@@ -14,6 +14,9 @@ import java.util.Optional;
 @Service
 public class RiskValidatorService {
 
+    /** Source tag on entries a paper session already took (backend gate -> ensemble-engine). */
+    static final String SESSION_GATED_SOURCE = "backend-ensemble";
+
     private final RabbitTemplate rabbitTemplate;
 
     @Value("${risk.min-confidence:0.40}")
@@ -46,7 +49,14 @@ public class RiskValidatorService {
             return Optional.empty();
         }
 
-        if (decision.getWeightedConfidence() < minConfidence) {
+        // A session-gated entry has already been entered by its paper session, so a
+        // second confidence cut here would leave the session holding a position the
+        // executor never bought (APEX, 2026-12-16: conf 0.371 < 0.40; 9 of 182 paper
+        // entries to date). The cut also had no measured value on those entries:
+        // below-0.40 vs the rest, day-clustered over 66 days, t = -1.24. Sizing and
+        // stop/target below still apply. Other decisions keep the floor.
+        boolean sessionGated = SESSION_GATED_SOURCE.equals(decision.getSource());
+        if (!sessionGated && decision.getWeightedConfidence() < minConfidence) {
             log.info("Rejected {} — confidence {} < threshold {}",
                     decision.getSymbol(), decision.getWeightedConfidence(), minConfidence);
             return Optional.empty();

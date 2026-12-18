@@ -1,6 +1,6 @@
 NeuradeX is LIVE
 
-https://d2e1-103-103-163-223.ngrok-free.app
+https://b9b9-103-103-163-223.ngrok-free.app
 
-Dashboard: https://d2e1-103-103-163-223.ngrok-free.app/neuradex
-Updated:   2026-12-16 08:50:14 +05:30
+Dashboard: https://b9b9-103-103-163-223.ngrok-free.app/neuradex
+Updated:   2026-12-17 08:33:25 +05:30

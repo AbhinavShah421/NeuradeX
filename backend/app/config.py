@@ -112,6 +112,7 @@ class Settings(BaseSettings):
     FEEDBACK_SERVICE_URL: str = "http://feedback-service:8012"
     SCANNER_SERVICE_URL: str = "http://stock-scanner:8014"
     AUTOPILOT_SERVICE_URL: str = "http://autopilot-service:8015"
+    NEWS_SERVICE_URL: str = "http://news-service:8017"
 
     # The agents are INTRADAY. The multi-day strategy backtester (SMA/MACD swing
     # trades held for days/months) must NOT train the intraday ensemble weights/

@@ -7,6 +7,7 @@ import logging
 from contextlib import asynccontextmanager
 
 import os
+from datetime import date
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 
@@ -20,6 +21,7 @@ from .scanner import (
     grade_promotions,
 )
 from .universe import UNIVERSE
+from . import gap_board_io
 
 from app.elk_logger import setup_logging, get_logger
 setup_logging()
@@ -45,6 +47,7 @@ async def lifespan(app: FastAPI):
     _tasks.append(asyncio.create_task(scanner_loop()))
     _tasks.append(asyncio.create_task(schedule_loop()))
     _tasks.append(asyncio.create_task(agrade_watch_loop()))
+    _tasks.append(asyncio.create_task(gap_board_io.gap_board_loop()))
     yield
     for t in _tasks:
         t.cancel()
@@ -109,6 +112,31 @@ async def gainers(limit: int = 25, min_change: float = 0.0):
     """
     rows = await ranked_by_change(limit=limit, min_change=min_change)
     return {"status": "success", "count": len(rows), "data": rows}
+
+
+@app.get("/gap-board")
+async def gap_board(day: date | None = None):
+    """The opening gap board (pre-open auction, labelled with filings and news
+    known before the open): the latest, or a past `day`. SHADOW ONLY — nothing
+    trades on it."""
+    board = await (gap_board_io.board_for(str(day)) if day else gap_board_io.latest())
+    return {"board": board, **gap_board_io.state()}
+
+
+@app.get("/gap-board/grades")
+async def gap_board_grades():
+    """Day-clustered record of the gap board vs the official open/close."""
+    return await gap_board_io.grades()
+
+
+@app.post("/gap-board/build")
+async def gap_board_build(final: bool = False, _: None = Depends(_require_internal)):
+    return await gap_board_io.build(final=final)
+
+
+@app.post("/gap-board/grade")
+async def gap_board_grade(days_back: int = 10, _: None = Depends(_require_internal)):
+    return await gap_board_io.grade_pending(days_back)
 
 
 @app.post("/scan")

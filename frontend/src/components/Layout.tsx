@@ -25,6 +25,7 @@ const INDICES = [
 // Main nav items (left of AI Engine)
 const NAV_LEFT = [
   { to: '/',             label: 'Dashboard' },
+  { to: '/news',         label: 'News' },
   { to: '/predictions',  label: 'Predictions' },
   { to: '/portfolio',    label: 'Portfolio' },
   { to: '/mutual-funds', label: 'Funds' },
@@ -38,6 +39,7 @@ const NAV_LEFT = [
 const AI_ENGINE_ITEMS = [
   { to: '/ai-engine',               label: 'Live Analysis',   icon: 'psychology' },
   { to: '/ai-engine/agents',        label: 'AI Agents',       icon: 'smart_toy' },
+  { to: '/ai-engine/gap-board',     label: 'Gap Board',       icon: 'swap_vert' },
   { to: '/ai-engine/backtest',      label: 'Backtesting',     icon: 'history_edu' },
   { to: '/ai-engine/recordings',    label: 'Recordings',      icon: 'radio_button_checked' },
   { to: '/ai-engine/paper-trading', label: 'Paper Trading',   icon: 'receipt_long' },
@@ -348,7 +350,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               {NAV_LEFT.map(n => (
                 <Link key={n.to} to={n.to} className={`nd-mobile-nav-link${isActive(n.to) ? ' active' : ''}`}>
                   <span className="material-icons" style={{ fontSize: 20, color: 'var(--nd-text-3)' }}>
-                    {n.to === '/' ? 'dashboard' : n.to === '/predictions' ? 'psychology' : 'account_balance_wallet'}
+                    {n.to === '/' ? 'dashboard' : n.to === '/news' ? 'newspaper' : n.to === '/predictions' ? 'psychology' : 'account_balance_wallet'}
                   </span>
                   {n.label}
                 </Link>

@@ -689,6 +689,48 @@ services:
           memory: 256M   # 55MB actual; LLM calls are external, no local model
           cpus: '0.5'
 
+  # ── News Intel ────────────────────────────────────────────────────────────────
+  # RSS feeds + NSE filings/deals -> per-stock facts via Claude Haiku or Ollama -> Postgres.
+  # Information only: nothing here gates a trade. Spend is capped per IST day.
+  news-service:
+    build:
+      context: ./news-service
+      dockerfile: Dockerfile
+    container_name: stock-prediction-news-service
+    restart: unless-stopped
+    environment:
+      SERVICE_NAME: news-service
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: stock_user
+      POSTGRES_PASSWORD: stock_password
+      POSTGRES_DB: stock_prediction_db
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      NEWS_LLM_MODEL: ${NEWS_LLM_MODEL:-claude-haiku-5-5}
+      NEWS_DAILY_BUDGET_USD: ${NEWS_DAILY_BUDGET_USD:-1.0}
+      NEWS_READ_PDFS: "1"
+      NEWS_PDF_DAILY_CAP: "150"
+      NEWS_LLM_PROVIDER: ${NEWS_LLM_PROVIDER:-auto}
+      NEWS_OLLAMA_URL: ${NEWS_OLLAMA_URL:-http://host.docker.internal:11435}
+      NEWS_OLLAMA_MODEL: ${NEWS_OLLAMA_MODEL:-llama3.1:8b}
+    ports:
+      - "127.0.0.1:8017:8017"   # localhost only: /backfill has no auth
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - stock-prediction-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+
   # ── Model Trainer ─────────────────────────────────────────────────────────────
 
   model-trainer:
