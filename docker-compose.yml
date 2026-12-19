@@ -525,6 +525,11 @@ services:
       SCAN_MARKET_OPEN_MIN: "555"
       SCAN_MARKET_CLOSE_MIN: "930"
       SCAN_POSTMARKET_MIN: "940"
+      # The post-close lessons step is the scanner's only LLM call. Without
+      # this it defaulted to the CPU ollama container (:11434), timed out, and
+      # always fell back to rule-based lessons. The host GPU Ollama answers in
+      # seconds. Lessons are display-only: nothing that grades or trades reads them.
+      OLLAMA_URL: ${SCANNER_OLLAMA_URL:-http://host.docker.internal:11435}
     ports:
       - "8014:8014"
     depends_on:
